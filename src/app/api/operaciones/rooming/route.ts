@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOperationsSessionUser } from "@/lib/operationsAuth";
 import { assignRoomPair, unpairRoom } from "@/lib/operationsDb";
+import { RoomType } from "@/types/operations";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,7 +12,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sesión no válida o expirada. Por favor vuelva a iniciar sesión." }, { status: 401 });
     }
 
-    const { action, pax1Id, pax2Id, roomNumber, paxId } = await req.json();
+    const { action, pax1Id, pax2Id, roomNumber, paxId, roomType } = await req.json();
 
     if (action === "pair") {
       if (!pax1Id || !pax2Id) {
@@ -19,7 +22,7 @@ export async function POST(req: NextRequest) {
         );
       }
       const room = roomNumber || "Habitación Compartida";
-      const ok = await assignRoomPair(pax1Id, pax2Id, room);
+      const ok = await assignRoomPair(pax1Id, pax2Id, room, roomType as RoomType | undefined);
       return NextResponse.json({ ok });
     }
 

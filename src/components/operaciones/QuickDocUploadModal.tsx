@@ -2,7 +2,8 @@
 
 import { useState, useRef } from "react";
 import { PassengerPax, PaxDocumentCategory } from "@/types/operations";
-import { X, Upload, FileText, CheckCircle2, AlertTriangle, ExternalLink, Loader2, Paperclip, Trash2 } from "lucide-react";
+import { extractDocumentData } from "@/lib/documentReader";
+import { X, Upload, FileText, CheckCircle2, AlertTriangle, ExternalLink, Loader2, Paperclip, Sparkles } from "lucide-react";
 
 interface Props {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface Props {
 export default function QuickDocUploadModal({ isOpen, onClose, pax, onUploaded }: Props) {
   const [category, setCategory] = useState<PaxDocumentCategory>("pasaporte");
   const [uploading, setUploading] = useState(false);
+  const [autoFillMissing, setAutoFillMissing] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -39,21 +41,78 @@ export default function QuickDocUploadModal({ isOpen, onClose, pax, onUploaded }
       const headers: Record<string, string> = {};
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
-      const res = await fetch("/api/operaciones/upload", {
-        method: "POST",
-        headers,
-        credentials: "include",
-        body: fd,
-      });
+      const shouldOcr = autoFillMissing && (category === "pasaporte" || category === "dni");
+
+      const [res, ocrRes] = await Promise.all([
+        fetch("/api/operaciones/upload", {
+          method: "POST",
+          headers,
+          credentials: "include",
+          body: fd,
+        }),
+        shouldOcr ? extractDocumentData(file, category) : Promise.resolve(null),
+      ]);
 
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Error al subir el archivo.");
       }
 
-      setSuccess(`¡Archivo "${file.name}" guardado exitosamente en la nube!`);
-      if (data.passenger) {
-        onUploaded(data.passenger);
+      let finalPassenger: PassengerPax | undefined = data.passenger;
+      let autoFilledFields: string[] = [];
+
+      // Si OCR extrajo datos y falta completar campos en la ficha del pasajero, guardarlos
+      if (ocrRes?.ok && ocrRes.data && finalPassenger) {
+        const d = ocrRes.data;
+        const patched: PassengerPax = { ...finalPassenger };
+        let changed = false;
+
+        if (d.passportNumber && !patched.passportNumber) {
+          patched.passportNumber = d.passportNumber;
+          autoFilledFields.push("N° Pasaporte");
+          changed = true;
+        }
+        if (d.passportExpiryDate && !patched.passportExpiryDate) {
+          patched.passportExpiryDate = d.passportExpiryDate;
+          autoFilledFields.push("Vencimiento");
+          changed = true;
+        }
+        if (d.documentNumber && !patched.documentNumber) {
+          patched.documentNumber = d.documentNumber;
+          autoFilledFields.push("DNI");
+          changed = true;
+        }
+        if (d.birthDate && !patched.birthDate) {
+          patched.birthDate = d.birthDate;
+          autoFilledFields.push("F. Nacimiento");
+          changed = true;
+        }
+        if (d.nationality && (!patched.nationality || patched.nationality === "Argentina") && d.nationality !== "Argentina") {
+          patched.nationality = d.nationality;
+          autoFilledFields.push("Nacionalidad");
+          changed = true;
+        }
+
+        if (changed) {
+          const saveRes = await fetch("/api/operaciones/pasajeros", {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify(patched),
+          });
+          if (saveRes.ok) {
+            finalPassenger = await saveRes.json();
+          }
+        }
+      }
+
+      setSuccess(
+        autoFilledFields.length > 0
+          ? `¡"${file.name}" guardado en la nube y se autocompletaron: ${autoFilledFields.join(", ")}!`
+          : `¡Archivo "${file.name}" guardado exitosamente en la nube!`
+      );
+      if (finalPassenger) {
+        onUploaded(finalPassenger);
       }
 
       // Reset file input
@@ -129,6 +188,22 @@ export default function QuickDocUploadModal({ isOpen, onClose, pax, onUploaded }
               ))}
             </div>
           </div>
+
+          {/* Opción de autocompletar si es Pasaporte o DNI */}
+          {(category === "pasaporte" || category === "dni") && (
+            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#ba8728]/10 border border-[#ba8728]/30 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoFillMissing}
+                onChange={(e) => setAutoFillMissing(e.target.checked)}
+                className="rounded text-[#ba8728] focus:ring-[#ba8728]"
+              />
+              <span className="text-[11px] font-bold text-[#dfb44f] flex items-center gap-1.5">
+                <Sparkles size={13} />
+                Leer documento y completar automáticamente datos faltantes en la ficha
+              </span>
+            </label>
+          )}
 
           {/* Zona de Subida */}
           <div className="pt-1">

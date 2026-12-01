@@ -35,7 +35,16 @@ export default function RoomingHubClient({
     (p) => p.roomType === "doble_compartir" && (p.roomSeekingPartner || !p.roomPartnerId)
   );
 
-  // Habitaciones dobles armadas
+  // Pasajeros en Doble Matrimonial o Twin sin pareja vinculada aún
+  const unpairedPrivateDoubles = depPax.filter(
+    (p) => (p.roomType === "doble_matrimonial" || p.roomType === "doble_twin") && !p.roomPartnerId
+  );
+
+  const allUnpairedCandidates = depPax.filter(
+    (p) => p.roomType !== "single" && !p.roomPartnerId
+  );
+
+  // Habitaciones armadas
   const pairedRooms: { [key: string]: PassengerPax[] } = {};
   const singleRooms: PassengerPax[] = [];
   const tripleRooms: PassengerPax[] = [];
@@ -54,41 +63,56 @@ export default function RoomingHubClient({
     }
   });
 
+  const formatRoomLabel = (roomType?: string) => {
+    if (roomType === "doble_matrimonial") return "Doble Matrimonial";
+    if (roomType === "doble_twin") return "Doble Twin";
+    if (roomType === "doble_compartir") return "Doble a Compartir";
+    if (roomType === "triple") return "Triple";
+    return "Doble";
+  };
+
   const handlePairRoom = async (pax1Id: string, pax2Id: string) => {
     if (!pax2Id) return;
     try {
+      const p1 = passengers.find((p) => p.id === pax1Id);
+      const p2 = passengers.find((p) => p.id === pax2Id);
+      const targetRoomType = p1?.roomType && p1.roomType !== "single" ? p1.roomType : "doble_compartir";
+
+      const token = typeof window !== "undefined" ? localStorage.getItem("operaciones_token") : null;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch("/api/operaciones/rooming", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "pair", pax1Id, pax2Id }),
+        headers,
+        credentials: "include",
+        body: JSON.stringify({ action: "pair", pax1Id, pax2Id, roomType: targetRoomType }),
       });
 
-      if (res.ok) {
-        const p1 = passengers.find((p) => p.id === pax1Id);
-        const p2 = passengers.find((p) => p.id === pax2Id);
-        if (p1 && p2) {
-          setPassengers((prev) =>
-            prev.map((p) => {
-              if (p.id === pax1Id) {
-                return {
-                  ...p,
-                  roomPartnerId: p2.id,
-                  roomPartnerName: `${p2.lastName}, ${p2.firstName}`,
-                  roomSeekingPartner: false,
-                };
-              }
-              if (p.id === pax2Id) {
-                return {
-                  ...p,
-                  roomPartnerId: p1.id,
-                  roomPartnerName: `${p1.lastName}, ${p1.firstName}`,
-                  roomSeekingPartner: false,
-                };
-              }
-              return p;
-            })
-          );
-        }
+      if (res.ok && p1 && p2) {
+        setPassengers((prev) =>
+          prev.map((p) => {
+            if (p.id === pax1Id) {
+              return {
+                ...p,
+                roomType: targetRoomType,
+                roomPartnerId: p2.id,
+                roomPartnerName: `${p2.lastName}, ${p2.firstName}`,
+                roomSeekingPartner: false,
+              };
+            }
+            if (p.id === pax2Id) {
+              return {
+                ...p,
+                roomType: targetRoomType,
+                roomPartnerId: p1.id,
+                roomPartnerName: `${p1.lastName}, ${p1.firstName}`,
+                roomSeekingPartner: false,
+              };
+            }
+            return p;
+          })
+        );
       }
     } catch {
       alert("Error al emparejar habitación.");
@@ -96,12 +120,17 @@ export default function RoomingHubClient({
   };
 
   const handleUnpairRoom = async (paxId: string) => {
-    if (!confirm("¿Desvincular esta habitación? Ambos pasajeros volverán a quedar en búsqueda de compañero.")) return;
+    if (!confirm("¿Desvincular esta habitación? Ambos pasajeros quedarán sin pareja asignada.")) return;
 
     try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("operaciones_token") : null;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch("/api/operaciones/rooming", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
+        credentials: "include",
         body: JSON.stringify({ action: "unpair", paxId }),
       });
 
@@ -259,6 +288,61 @@ export default function RoomingHubClient({
             </div>
           )}
 
+          {/* Emparejador Interactivo de Matrimonial / Twin sin pareja vinculada */}
+          {unpairedPrivateDoubles.length > 0 && (
+            <div className="bg-[#1f242c] border border-[#ba8728]/50 p-5 rounded-2xl space-y-3">
+              <div className="flex items-center gap-2">
+                <BedDouble size={20} className="text-[#dfb44f]" />
+                <h3 className="text-sm font-black uppercase text-[#dfb44f] tracking-wider">
+                  Doble Matrimonial / Twin sin acompañante vinculado ({unpairedPrivateDoubles.length})
+                </h3>
+              </div>
+              <p className="text-xs text-white/70">
+                Vinculá parejas, familiares o amigos que contrataron Doble Matrimonial o Doble Twin en esta salida:
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                {unpairedPrivateDoubles.map((pax) => {
+                  const otherAvailable = allUnpairedCandidates.filter((other) => other.id !== pax.id);
+
+                  return (
+                    <div
+                      key={pax.id}
+                      className="bg-[#14181d] p-3.5 rounded-xl border border-white/10 flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-black text-white">
+                            {pax.lastName}, {pax.firstName}
+                          </p>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#ba8728]/20 text-[#dfb44f]">
+                            {formatRoomLabel(pax.roomType)} · {pax.gender}
+                          </span>
+                        </div>
+                        <p className="text-xs text-white/50 mt-0.5">DNI/Pasaporte: {pax.passportNumber || pax.documentNumber || "-"}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          defaultValue=""
+                          onChange={(e) => handlePairRoom(pax.id, e.target.value)}
+                          className="flex-1 bg-[#1b2027] border border-white/20 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#ba8728]"
+                        >
+                          <option value="">-- Vincular en {formatRoomLabel(pax.roomType)} con... --</option>
+                          {otherAvailable.map((other) => (
+                            <option key={other.id} value={other.id}>
+                              {other.lastName}, {other.firstName} ({formatRoomLabel(other.roomType)} · {other.gender})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Habitaciones Conformadas */}
           <div className="space-y-4">
             <h3 className="text-base font-black uppercase text-white tracking-wide">
@@ -266,31 +350,64 @@ export default function RoomingHubClient({
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Object.entries(pairedRooms).map(([key, occupants], idx) => (
+              {Object.entries(pairedRooms).map(([key, occupants], idx) => {
+                const rType = occupants[0]?.roomType;
+                const rNum = occupants.find((o) => o.roomNumber)?.roomNumber;
+                return (
+                  <div
+                    key={key}
+                    className="bg-[#1f242c] p-4 rounded-2xl border border-white/10 space-y-3"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-white/10 gap-2">
+                      <div>
+                        <span className="text-xs font-black uppercase text-[#dfb44f] block">
+                          {formatRoomLabel(rType)} #{idx + 1}
+                        </span>
+                        {rNum && <span className="text-[10px] text-white/50">{rNum}</span>}
+                      </div>
+                      <button
+                        onClick={() => handleUnpairRoom(occupants[0].id)}
+                        className="text-white/40 hover:text-red-300 p-1 rounded"
+                        title="Desvincular Habitación"
+                      >
+                        <Unlink size={14} />
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {occupants.map((occ) => (
+                        <div key={occ.id} className="p-2 rounded-lg bg-[#14181d] text-xs">
+                          <p className="font-bold text-white">{occ.lastName}, {occ.firstName}</p>
+                          <p className="text-[10px] text-white/50">Doc: {occ.passportNumber || occ.documentNumber} ({occ.gender})</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {tripleRooms.map((pax, idx) => (
                 <div
-                  key={key}
-                  className="bg-[#1f242c] p-4 rounded-2xl border border-white/10 space-y-3"
+                  key={pax.id}
+                  className="bg-[#1f242c] p-4 rounded-2xl border border-indigo-400/25 space-y-3"
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <span className="text-xs font-black uppercase text-[#dfb44f]">
-                      Habitación Doble #{idx + 1}
+                    <div>
+                      <span className="text-xs font-black uppercase text-indigo-300 block">
+                        Habitación Triple #{idx + 1}
+                      </span>
+                      {pax.roomNumber && <span className="text-[10px] text-white/50">{pax.roomNumber}</span>}
+                    </div>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
+                      Triple
                     </span>
-                    <button
-                      onClick={() => handleUnpairRoom(occupants[0].id)}
-                      className="text-white/40 hover:text-red-300 p-1 rounded"
-                      title="Desvincular Habitación"
-                    >
-                      <Unlink size={14} />
-                    </button>
                   </div>
-
-                  <div className="space-y-2">
-                    {occupants.map((occ) => (
-                      <div key={occ.id} className="p-2 rounded-lg bg-[#14181d] text-xs">
-                        <p className="font-bold text-white">{occ.lastName}, {occ.firstName}</p>
-                        <p className="text-[10px] text-white/50">Doc: {occ.documentNumber} ({occ.gender})</p>
-                      </div>
-                    ))}
+                  <div className="p-2 rounded-lg bg-[#14181d] text-xs">
+                    <p className="font-bold text-white">{pax.lastName}, {pax.firstName}</p>
+                    <p className="text-[10px] text-white/50">Doc: {pax.passportNumber || pax.documentNumber} ({pax.gender})</p>
+                    {pax.roomPartnerName && (
+                      <p className="text-[10px] text-indigo-300 mt-0.5">Vinculado con: {pax.roomPartnerName}</p>
+                    )}
                   </div>
                 </div>
               ))}

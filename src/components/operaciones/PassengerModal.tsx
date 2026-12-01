@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { DepartureGroup, OperatorUser, PassengerPax, RoomType, PaxDocumentCategory, PaxDocumentItem } from "@/types/operations";
+import { extractDocumentData, ExtractedDocData } from "@/lib/documentReader";
 import {
   X,
   Save,
@@ -19,12 +20,15 @@ import {
   Loader2,
   CheckCircle2,
   Paperclip,
+  Users,
+  ScanLine,
+  Sparkles,
 } from "lucide-react";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (pax: PassengerPax) => void;
+  onSave: (pax: PassengerPax, companion?: PassengerPax) => void;
   passenger: PassengerPax | null;
   departures: DepartureGroup[];
   allPassengers: PassengerPax[];
@@ -44,6 +48,30 @@ export default function PassengerModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [uploadingCategory, setUploadingCategory] = useState<string | null>(null);
+  const [ocrStatus, setOcrStatus] = useState<string | null>(null);
+  const [ocrSuccessMsg, setOcrSuccessMsg] = useState<string | null>(null);
+
+  // Carga conjunta de acompañante (Pareja / Amigos / Familia)
+  const [withCompanion, setWithCompanion] = useState(false);
+  const [inheritLogistics, setInheritLogistics] = useState(true);
+  const [companionData, setCompanionData] = useState<Partial<PassengerPax>>({
+    id: "",
+    firstName: "",
+    lastName: "",
+    documentType: "Pasaporte",
+    documentNumber: "",
+    birthDate: "",
+    gender: "F",
+    nationality: "Argentina",
+    passportNumber: "",
+    passportIssueDate: "",
+    passportExpiryDate: "",
+    phone: "",
+    email: "",
+    docDniUrl: "",
+    docPassportUrl: "",
+    documents: [],
+  });
 
   // Referencias a inputs de archivos ocultos
   const dniInputRef = useRef<HTMLInputElement>(null);
@@ -51,6 +79,8 @@ export default function PassengerModal({
   const visaInputRef = useRef<HTMLInputElement>(null);
   const vaccineInputRef = useRef<HTMLInputElement>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
+  const compDniInputRef = useRef<HTMLInputElement>(null);
+  const compPassportInputRef = useRef<HTMLInputElement>(null);
 
   // Estado del formulario
   const [formData, setFormData] = useState<Partial<PassengerPax>>({
@@ -98,14 +128,19 @@ export default function PassengerModal({
   });
 
   useEffect(() => {
+    setOcrStatus(null);
+    setOcrSuccessMsg(null);
+    setWithCompanion(false);
+    setError("");
     if (passenger) {
       setFormData({
         ...passenger,
         documents: passenger.documents || [],
       });
     } else {
+      const ts = Date.now();
       setFormData({
-        id: `pax-${Date.now()}`,
+        id: `pax-${ts}`,
         departureId: departures[0]?.id || "",
         firstName: "",
         lastName: "",
@@ -114,6 +149,19 @@ export default function PassengerModal({
         birthDate: "",
         gender: "M",
         nationality: "Argentina",
+        passportNumber: "",
+        passportIssueDate: "",
+        passportExpiryDate: "",
+        phone: "",
+        email: "",
+        city: "",
+        province: "",
+        emergencyContactName: "",
+        emergencyContactPhone: "",
+        emergencyContactRelation: "",
+        medicalNotes: "",
+        hasUsaVisa: false,
+        hasYellowFever: false,
         docsStatus: "incompleto",
         docAttachmentUrl: "",
         docDniUrl: "",
@@ -122,6 +170,8 @@ export default function PassengerModal({
         docVaccineUrl: "",
         documents: [],
         roomType: "doble_compartir",
+        roomNumber: "",
+        roomPartnerId: "",
         roomSeekingPartner: true,
         busInbound: false,
         busInboundRoute: "San Luis -> Buenos Aires",
@@ -131,25 +181,44 @@ export default function PassengerModal({
         hotelPreName: "Hotel Sheraton Libertador (Bs As)",
         transferAirportOut: false,
         transferAirportIn: false,
+        internalNotes: "",
+      });
+      setCompanionData({
+        id: `pax-${ts + 1}`,
+        firstName: "",
+        lastName: "",
+        documentType: "Pasaporte",
+        documentNumber: "",
+        birthDate: "",
+        gender: "F",
+        nationality: "Argentina",
+        passportNumber: "",
+        passportIssueDate: "",
+        passportExpiryDate: "",
+        phone: "",
+        email: "",
+        docDniUrl: "",
+        docPassportUrl: "",
+        documents: [],
       });
     }
   }, [passenger, departures]);
 
   if (!isOpen) return null;
 
-  // Pasajeros disponibles de la misma salida para emparejar en Doble a Compartir
+  // Pasajeros disponibles de la misma salida para emparejar (Doble Matrimonial, Twin, Compartir, Triple)
   const availablePartners = allPassengers.filter(
     (p) =>
       p.departureId === formData.departureId &&
       p.id !== formData.id &&
-      p.roomType === "doble_compartir" &&
       (!p.roomPartnerId || p.roomPartnerId === formData.id)
   );
 
   // Alerta de vigencia de pasaporte (< 6 meses)
-  const isPassportExpiringSoon = () => {
-    if (!formData.passportExpiryDate) return false;
-    const exp = new Date(formData.passportExpiryDate);
+  const isPassportExpiringSoon = (expiryDateStr?: string) => {
+    const val = expiryDateStr ?? formData.passportExpiryDate;
+    if (!val) return false;
+    const exp = new Date(val);
     const selectedDep = departures.find((d) => d.id === formData.departureId);
     const depDate = selectedDep?.departureDate ? new Date(selectedDep.departureDate) : new Date();
     depDate.setMonth(depDate.getMonth() + 6);
@@ -159,15 +228,18 @@ export default function PassengerModal({
   const handleChange = (field: keyof PassengerPax, value: any) => {
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
-      
+
       // Si cambia el tipo de habitación
       if (field === "roomType") {
-        if (value === "doble_compartir") {
-          next.roomSeekingPartner = !next.roomPartnerId;
-        } else {
+        if (value === "single") {
           next.roomSeekingPartner = false;
           next.roomPartnerId = undefined;
           next.roomPartnerName = undefined;
+        } else if (value === "doble_compartir") {
+          next.roomSeekingPartner = !next.roomPartnerId && !withCompanion;
+        } else {
+          // Doble matrimonial, doble twin o triple: conservar compañero si ya estaba elegido
+          next.roomSeekingPartner = false;
         }
       }
 
@@ -177,9 +249,10 @@ export default function PassengerModal({
           const partner = allPassengers.find((p) => p.id === value);
           next.roomPartnerName = partner ? `${partner.lastName}, ${partner.firstName}` : "";
           next.roomSeekingPartner = false;
+          if (withCompanion) setWithCompanion(false);
         } else {
           next.roomPartnerName = "";
-          next.roomSeekingPartner = next.roomType === "doble_compartir";
+          next.roomSeekingPartner = next.roomType === "doble_compartir" && !withCompanion;
         }
       }
 
@@ -187,73 +260,191 @@ export default function PassengerModal({
     });
   };
 
-  // Función de subida a la nube (R2)
-  const handleUploadFile = async (category: PaxDocumentCategory, file: File) => {
+  const handleCompanionChange = (field: keyof PassengerPax, value: any) => {
+    setCompanionData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleToggleCompanion = (enabled: boolean) => {
+    setWithCompanion(enabled);
+    if (enabled) {
+      setFormData((prev) => ({
+        ...prev,
+        roomPartnerId: undefined,
+        roomPartnerName: undefined,
+        roomSeekingPartner: false,
+        roomType: prev.roomType === "single" ? "doble_matrimonial" : prev.roomType || "doble_matrimonial",
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        roomSeekingPartner: prev.roomType === "doble_compartir" && !prev.roomPartnerId,
+      }));
+    }
+  };
+
+  const mergeExtractedIntoFields = (
+    prev: Partial<PassengerPax>,
+    extracted: ExtractedDocData,
+    forceOverwrite: boolean
+  ): Partial<PassengerPax> => {
+    const pick = (newVal: string | undefined, oldVal: string | undefined) => {
+      if (!newVal) return oldVal || "";
+      if (forceOverwrite || !oldVal) return newVal;
+      return oldVal;
+    };
+
+    return {
+      ...prev,
+      documentType: extracted.documentType || prev.documentType || "Pasaporte",
+      lastName: pick(extracted.lastName, prev.lastName),
+      firstName: pick(extracted.firstName, prev.firstName),
+      documentNumber: extracted.documentNumber
+        ? forceOverwrite || !prev.documentNumber
+          ? extracted.documentNumber
+          : prev.documentNumber
+        : prev.documentNumber || "",
+      passportNumber: extracted.passportNumber
+        ? forceOverwrite || !prev.passportNumber
+          ? extracted.passportNumber
+          : prev.passportNumber
+        : prev.passportNumber || "",
+      birthDate: pick(extracted.birthDate, prev.birthDate),
+      passportIssueDate: pick(extracted.passportIssueDate, prev.passportIssueDate),
+      passportExpiryDate: extracted.passportExpiryDate
+        ? forceOverwrite || !prev.passportExpiryDate
+          ? extracted.passportExpiryDate
+          : prev.passportExpiryDate
+        : prev.passportExpiryDate || "",
+      gender: extracted.gender || prev.gender || "M",
+      nationality: pick(extracted.nationality, prev.nationality),
+    };
+  };
+
+  // Subida a la nube (R2) + lectura automática (OCR / PDF417 / MRZ / AI Vision) si es DNI o Pasaporte
+  const handleUploadFile = async (
+    category: PaxDocumentCategory,
+    file: File,
+    target: "primary" | "companion" = "primary"
+  ) => {
     if (!file) return;
 
+    const uploadKey = target === "companion" ? `comp-${category}` : category;
+    const targetPaxId =
+      target === "companion"
+        ? companionData.id || `pax-${Date.now() + 1}`
+        : formData.id || `pax-${Date.now()}`;
+
     try {
-      setUploadingCategory(category);
+      setUploadingCategory(uploadKey);
       setError("");
+      setOcrSuccessMsg(null);
+
+      // Si es pasaporte o DNI, iniciar extracción automática en paralelo con la subida a R2
+      const shouldExtract = category === "pasaporte" || category === "dni";
+      if (shouldExtract) {
+        setOcrStatus(
+          target === "companion"
+            ? "Leyendo documento del acompañante..."
+            : "Leyendo datos del documento automáticamente..."
+        );
+      }
 
       const fd = new FormData();
       fd.append("file", file);
       fd.append("category", category);
-      fd.append("paxId", formData.id || `pax-${Date.now()}`);
+      fd.append("paxId", targetPaxId);
       fd.append("name", file.name);
 
       const token = typeof window !== "undefined" ? localStorage.getItem("operaciones_token") : null;
       const headers: Record<string, string> = {};
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
-      const res = await fetch("/api/operaciones/upload", {
+      const uploadPromise = fetch("/api/operaciones/upload", {
         method: "POST",
         headers,
         credentials: "include",
         body: fd,
+      }).then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Error al subir el archivo.");
+        return data;
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Error al subir el archivo.");
+      const extractPromise = shouldExtract
+        ? extractDocumentData(file, category, (msg) => setOcrStatus(msg))
+        : Promise.resolve(null);
+
+      const [uploadData, extractRes] = await Promise.all([uploadPromise, extractPromise]);
+
+      const newDoc: PaxDocumentItem = {
+        id: `doc-${Date.now()}`,
+        name: file.name,
+        category,
+        url: uploadData.url,
+        size: file.size,
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: currentUser?.name || "Operador",
+      };
+
+      const forceOverwrite = !passenger; // En pasajeros nuevos sobrescribe, en existentes completa los campos vacíos o pasaporte
+
+      if (target === "companion") {
+        setCompanionData((prev) => {
+          let next: Partial<PassengerPax> = { ...prev };
+          if (category === "dni") next.docDniUrl = uploadData.url;
+          if (category === "pasaporte") next.docPassportUrl = uploadData.url;
+          next.documents = [newDoc, ...(prev.documents || [])];
+          next.docAttachmentUrl = next.docPassportUrl || next.docDniUrl || uploadData.url;
+          if (extractRes?.ok && extractRes.data) {
+            next = mergeExtractedIntoFields(next, extractRes.data, true);
+          }
+          return next;
+        });
+      } else {
+        setFormData((prev) => {
+          let next: Partial<PassengerPax> = { ...prev };
+          if (category === "dni") next.docDniUrl = uploadData.url;
+          if (category === "pasaporte") next.docPassportUrl = uploadData.url;
+          if (category === "visa") {
+            next.docVisaUrl = uploadData.url;
+            next.hasUsaVisa = true;
+          }
+          if (category === "vacuna") {
+            next.docVaccineUrl = uploadData.url;
+            next.hasYellowFever = true;
+          }
+
+          const existingDocs = prev.documents || [];
+          next.documents = [newDoc, ...existingDocs];
+          next.docAttachmentUrl = next.docPassportUrl || next.docDniUrl || uploadData.url;
+
+          if (next.docsStatus === "incompleto" && (next.docPassportUrl || next.docDniUrl)) {
+            next.docsStatus = "completo";
+          }
+
+          if (extractRes?.ok && extractRes.data) {
+            next = mergeExtractedIntoFields(next, extractRes.data, forceOverwrite);
+          }
+
+          return next;
+        });
       }
 
-      setFormData((prev) => {
-        const next = { ...prev };
-        if (category === "dni") next.docDniUrl = data.url;
-        if (category === "pasaporte") next.docPassportUrl = data.url;
-        if (category === "visa") {
-          next.docVisaUrl = data.url;
-          next.hasUsaVisa = true;
+      if (shouldExtract) {
+        if (extractRes?.ok && extractRes.data) {
+          const who = target === "companion" ? "del Acompañante" : "del Pasajero";
+          setOcrSuccessMsg(
+            `✓ Datos ${who} autocompletados mediante ${extractRes.sourceLabel}. Verificá que coincidan exactamente con el documento.`
+          );
+        } else if (extractRes?.message) {
+          setOcrSuccessMsg(extractRes.message);
         }
-        if (category === "vacuna") {
-          next.docVaccineUrl = data.url;
-          next.hasYellowFever = true;
-        }
-
-        const newDoc: PaxDocumentItem = {
-          id: `doc-${Date.now()}`,
-          name: file.name,
-          category,
-          url: data.url,
-          size: file.size,
-          uploadedAt: new Date().toISOString(),
-          uploadedBy: currentUser?.name || "Operador",
-        };
-
-        const existingDocs = prev.documents || [];
-        next.documents = [newDoc, ...existingDocs];
-        next.docAttachmentUrl = next.docPassportUrl || next.docDniUrl || data.url;
-
-        if (next.docsStatus === "incompleto" && (next.docPassportUrl || next.docDniUrl)) {
-          next.docsStatus = "completo";
-        }
-
-        return next;
-      });
+      }
     } catch (err: any) {
       setError(err?.message || "Error al subir el documento a la nube.");
     } finally {
       setUploadingCategory(null);
+      setOcrStatus(null);
     }
   };
 
@@ -289,13 +480,33 @@ export default function PassengerModal({
       return;
     }
 
+    if (withCompanion && (!companionData.firstName?.trim() || !companionData.lastName?.trim())) {
+      setError("Activaste la carga conjunta: por favor completá Apellido y Nombre del acompañante (o desactivá la opción).");
+      return;
+    }
+
     setSaving(true);
     try {
+      const nowIso = new Date().toISOString();
+      const primaryId = formData.id || `pax-${Date.now()}`;
+      const companionId = withCompanion ? companionData.id || `pax-${Date.now() + 1}` : undefined;
+
+      const resolvedRoomType: RoomType = withCompanion
+        ? formData.roomType === "single"
+          ? "doble_matrimonial"
+          : (formData.roomType || "doble_matrimonial")
+        : (formData.roomType || "doble_compartir");
+
+      const compLastName = companionData.lastName?.trim().toUpperCase() || "";
+      const compFirstName = companionData.firstName?.trim().toUpperCase() || "";
+      const primLastName = formData.lastName.trim().toUpperCase();
+      const primFirstName = formData.firstName.trim().toUpperCase();
+
       const payload: PassengerPax = {
-        id: formData.id || `pax-${Date.now()}`,
+        id: primaryId,
         departureId: formData.departureId!,
-        firstName: formData.firstName.trim().toUpperCase(),
-        lastName: formData.lastName.trim().toUpperCase(),
+        firstName: primFirstName,
+        lastName: primLastName,
         documentType: formData.documentType || "Pasaporte",
         documentNumber: formData.documentNumber?.trim() || "",
         birthDate: formData.birthDate || "",
@@ -315,7 +526,7 @@ export default function PassengerModal({
         hasUsaVisa: Boolean(formData.hasUsaVisa),
         usaVisaExpiry: formData.usaVisaExpiry || "",
         hasYellowFever: Boolean(formData.hasYellowFever),
-        docsStatus: isPassportExpiringSoon()
+        docsStatus: isPassportExpiringSoon(formData.passportExpiryDate)
           ? "pasaporte_por_vencer"
           : (formData.docPassportUrl || formData.docDniUrl || formData.passportNumber)
           ? "completo"
@@ -326,11 +537,15 @@ export default function PassengerModal({
         docVisaUrl: formData.docVisaUrl || "",
         docVaccineUrl: formData.docVaccineUrl || "",
         documents: formData.documents || [],
-        roomType: formData.roomType || "doble_compartir",
+        roomType: resolvedRoomType,
         roomNumber: formData.roomNumber || "",
-        roomPartnerId: formData.roomPartnerId || undefined,
-        roomPartnerName: formData.roomPartnerName || undefined,
-        roomSeekingPartner: Boolean(formData.roomSeekingPartner),
+        roomPartnerId: withCompanion ? companionId : (formData.roomPartnerId || undefined),
+        roomPartnerName: withCompanion
+          ? `${compLastName}, ${compFirstName}`
+          : (formData.roomPartnerName || undefined),
+        roomSeekingPartner: withCompanion
+          ? false
+          : resolvedRoomType === "doble_compartir" && !formData.roomPartnerId,
         busInbound: Boolean(formData.busInbound),
         busInboundRoute: formData.busInboundRoute || "",
         busOutbound: Boolean(formData.busOutbound),
@@ -341,28 +556,102 @@ export default function PassengerModal({
         transferAirportIn: Boolean(formData.transferAirportIn),
         internalNotes: formData.internalNotes || "",
         createdBy: formData.createdBy || currentUser?.name || "Operaciones",
-        createdAt: formData.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: formData.createdAt || nowIso,
+        updatedAt: nowIso,
       };
 
       const token = typeof window !== "undefined" ? localStorage.getItem("operaciones_token") : null;
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
-      const res = await fetch("/api/operaciones/pasajeros", {
+      const res1 = await fetch("/api/operaciones/pasajeros", {
         method: "POST",
         headers,
         credentials: "include",
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+      if (!res1.ok) {
+        const errData = await res1.json().catch(() => ({}));
         throw new Error(errData.error || "Error al guardar pasajero");
       }
 
-      const saved = await res.json();
-      onSave(saved);
+      const savedPrimary = (await res1.json()) as PassengerPax;
+
+      // Si también cargó el acompañante, guardarlo secuencialmente y vincularlos
+      if (withCompanion && companionId) {
+        const companionPayload: PassengerPax = {
+          id: companionId,
+          departureId: formData.departureId!,
+          firstName: compFirstName,
+          lastName: compLastName,
+          documentType: companionData.documentType || "Pasaporte",
+          documentNumber: companionData.documentNumber?.trim() || "",
+          birthDate: companionData.birthDate || "",
+          gender: companionData.gender || "F",
+          nationality: companionData.nationality || "Argentina",
+          passportNumber: companionData.passportNumber?.trim().toUpperCase(),
+          passportIssueDate: companionData.passportIssueDate || "",
+          passportExpiryDate: companionData.passportExpiryDate || "",
+          phone: companionData.phone || (inheritLogistics ? formData.phone || "" : ""),
+          email: companionData.email || "",
+          city: inheritLogistics ? formData.city || "" : "",
+          province: inheritLogistics ? formData.province || "" : "",
+          emergencyContactName: inheritLogistics ? formData.emergencyContactName || "" : "",
+          emergencyContactPhone: inheritLogistics ? formData.emergencyContactPhone || "" : "",
+          emergencyContactRelation: inheritLogistics ? formData.emergencyContactRelation || "" : "",
+          medicalNotes: "",
+          hasUsaVisa: false,
+          usaVisaExpiry: "",
+          hasYellowFever: false,
+          docsStatus: isPassportExpiringSoon(companionData.passportExpiryDate)
+            ? "pasaporte_por_vencer"
+            : (companionData.docPassportUrl || companionData.docDniUrl || companionData.passportNumber)
+            ? "completo"
+            : "incompleto",
+          docAttachmentUrl: companionData.docAttachmentUrl || companionData.docPassportUrl || companionData.docDniUrl || "",
+          docDniUrl: companionData.docDniUrl || "",
+          docPassportUrl: companionData.docPassportUrl || "",
+          docVisaUrl: "",
+          docVaccineUrl: "",
+          documents: companionData.documents || [],
+          roomType: resolvedRoomType,
+          roomNumber: formData.roomNumber || "",
+          roomPartnerId: primaryId,
+          roomPartnerName: `${primLastName}, ${primFirstName}`,
+          roomSeekingPartner: false,
+          busInbound: inheritLogistics ? Boolean(formData.busInbound) : false,
+          busInboundRoute: inheritLogistics ? formData.busInboundRoute || "" : "",
+          busOutbound: inheritLogistics ? Boolean(formData.busOutbound) : false,
+          busOutboundRoute: inheritLogistics ? formData.busOutboundRoute || "" : "",
+          hotelPre: inheritLogistics ? Boolean(formData.hotelPre) : false,
+          hotelPreName: inheritLogistics ? formData.hotelPreName || "" : "",
+          transferAirportOut: inheritLogistics ? Boolean(formData.transferAirportOut) : false,
+          transferAirportIn: inheritLogistics ? Boolean(formData.transferAirportIn) : false,
+          internalNotes: `Viaja junto a ${primLastName}, ${primFirstName}`,
+          createdBy: currentUser?.name || "Operaciones",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        const res2 = await fetch("/api/operaciones/pasajeros", {
+          method: "POST",
+          headers,
+          credentials: "include",
+          body: JSON.stringify(companionPayload),
+        });
+
+        if (!res2.ok) {
+          const errData2 = await res2.json().catch(() => ({}));
+          throw new Error(errData2.error || "El titular se guardó, pero hubo un error al guardar el acompañante");
+        }
+
+        const savedCompanion = (await res2.json()) as PassengerPax;
+        onSave(savedPrimary, savedCompanion);
+        return;
+      }
+
+      onSave(savedPrimary);
     } catch (err: any) {
       setError(err.message || "Error al conectar con la base de datos");
       setSaving(false);
@@ -464,7 +753,7 @@ export default function PassengerModal({
           </button>
         </div>
 
-        {/* Alerta de Error si hay */}
+        {/* Alertas de Error / Lectura OCR */}
         {error && (
           <div className="mx-6 mt-4 p-3 rounded-xl bg-red-500/20 border border-red-500/40 text-red-200 text-xs font-semibold flex items-center gap-2">
             <AlertTriangle size={16} className="text-red-400 shrink-0" />
@@ -472,12 +761,150 @@ export default function PassengerModal({
           </div>
         )}
 
+        {ocrStatus && (
+          <div className="mx-6 mt-4 p-3 rounded-xl bg-[#ba8728]/20 border border-[#ba8728]/50 text-[#dfb44f] text-xs font-bold flex items-center gap-2.5">
+            <Loader2 size={16} className="animate-spin shrink-0" />
+            <span>{ocrStatus}</span>
+          </div>
+        )}
+
+        {ocrSuccessMsg && !ocrStatus && (
+          <div className="mx-6 mt-4 p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles size={15} className="text-emerald-400 shrink-0" />
+              <span>{ocrSuccessMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOcrSuccessMsg(null)}
+              className="text-emerald-300/70 hover:text-white"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Cuerpo del Formulario */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto flex-1 space-y-6">
-          
+          {/* Inputs de archivos ocultos montados siempre para poder dispararlos desde cualquier pestaña */}
+          <input
+            ref={dniInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("dni", file, "primary");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={passportInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("pasaporte", file, "primary");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={vaccineInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("vacuna", file, "primary");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={visaInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("visa", file, "primary");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={otherInputRef}
+            type="file"
+            accept=".pdf,image/*,.doc,.docx"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("otro", file, "primary");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={compPassportInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("pasaporte", file, "companion");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={compDniInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile("dni", file, "companion");
+              e.target.value = "";
+            }}
+          />
+
           {/* ═══════════ PESTAÑA 1: DATOS PERSONALES & PASAPORTE ═══════════ */}
           {activeTab === "personal" && (
             <div className="space-y-5">
+              {/* Banner Lectura Automática OCR / Código DNI */}
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-[#ba8728]/15 via-[#14181d] to-[#14181d] border border-[#ba8728]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-[#ba8728]/20 text-[#dfb44f] flex items-center justify-center shrink-0 mt-0.5">
+                    <ScanLine size={17} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-[#dfb44f] flex items-center gap-1.5">
+                      Autocompletar desde Foto del Pasaporte o DNI
+                    </p>
+                    <p className="text-[11px] text-white/60 leading-snug">
+                      Subí la foto del pasaporte o DNI: lo guardamos en la nube y completamos nombres, documento, nacimiento y vencimiento automáticamente.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => passportInputRef.current?.click()}
+                    disabled={!!uploadingCategory}
+                    className="px-3 py-2 rounded-xl bg-[#ba8728] hover:bg-[#c59b3f] text-white text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <ScanLine size={13} />
+                    Leer Pasaporte
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dniInputRef.current?.click()}
+                    disabled={!!uploadingCategory}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all border border-white/15 cursor-pointer disabled:opacity-50"
+                  >
+                    <ScanLine size={13} />
+                    Leer DNI
+                  </button>
+                </div>
+              </div>
+
               {/* Salida Grupal */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#dfb44f] mb-1.5">
@@ -600,7 +1027,7 @@ export default function PassengerModal({
 
               {/* Sección Pasaporte con Semáforo y Acceso Rápido a Nube */}
               <div className="p-4 rounded-2xl bg-[#14181d] border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-black uppercase tracking-wider text-[#dfb44f]">
                       Datos de Pasaporte para Aéreos
@@ -618,7 +1045,7 @@ export default function PassengerModal({
                       <button
                         type="button"
                         onClick={() => passportInputRef.current?.click()}
-                        className="px-2 py-0.5 rounded-full bg-white/10 text-white/70 text-[10px] font-bold border border-white/20 hover:text-white hover:bg-white/20 flex items-center gap-1"
+                        className="px-2 py-0.5 rounded-full bg-white/10 text-white/70 text-[10px] font-bold border border-white/20 hover:text-white hover:bg-white/20 flex items-center gap-1 cursor-pointer"
                       >
                         <Upload size={10} /> Subir Escaneo
                       </button>
@@ -633,7 +1060,7 @@ export default function PassengerModal({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-white/60 mb-1">
                       Nº Pasaporte
@@ -674,6 +1101,19 @@ export default function PassengerModal({
                       }`}
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-white/60 mb-1">
+                      Nacionalidad
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Argentina"
+                      value={formData.nationality}
+                      onChange={(e) => handleChange("nationality", e.target.value)}
+                      className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#ba8728]"
+                    />
+                  </div>
                 </div>
 
                 {isPassportExpiringSoon() && (
@@ -683,6 +1123,241 @@ export default function PassengerModal({
                   </p>
                 )}
               </div>
+
+              {/* SECCIÓN CARGA CONJUNTA: PAREJAS / AMIGOS / FAMILIA (Solo al cargar nuevo pax) */}
+              {!passenger && (
+                <div className={`p-4 rounded-2xl border transition-all space-y-4 ${
+                  withCompanion
+                    ? "bg-[#ba8728]/10 border-[#ba8728]"
+                    : "bg-[#14181d] border-white/10"
+                }`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={withCompanion}
+                        onChange={(e) => handleToggleCompanion(e.target.checked)}
+                        className="w-4 h-4 rounded text-[#ba8728] focus:ring-[#ba8728]"
+                      />
+                      <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
+                        <Users size={15} className="text-[#dfb44f]" />
+                        ¿Contratan juntos (Pareja / Amigos / Familia)? Cargar 2º Pasajero ahora
+                      </span>
+                    </label>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white/10 text-white/70">
+                      Doble Matrimonial / Twin / Triple
+                    </span>
+                  </div>
+
+                  {withCompanion && (
+                    <div className="space-y-4 pt-3 border-t border-white/10">
+                      {/* Selector rápido de tipo de habitación compartida */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-[#dfb44f] mb-1.5">
+                            Tipo de Habitación para ambos *
+                          </label>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {[
+                              { id: "doble_matrimonial", label: "Matrimonial" },
+                              { id: "doble_twin", label: "Doble Twin" },
+                              { id: "doble_compartir", label: "Doble Comp." },
+                              { id: "triple", label: "Triple" },
+                            ].map((rt) => (
+                              <button
+                                key={rt.id}
+                                type="button"
+                                onClick={() => handleChange("roomType", rt.id as RoomType)}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-black uppercase border transition-all cursor-pointer ${
+                                  formData.roomType === rt.id
+                                    ? "bg-[#ba8728] border-[#ba8728] text-white"
+                                    : "bg-[#1b2027] border-white/10 text-white/70 hover:border-white/30"
+                                }`}
+                              >
+                                {rt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-white/60 mb-1.5">
+                            N° Habitación (Opcional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Ej: Hab 101"
+                            value={formData.roomNumber}
+                            onChange={(e) => handleChange("roomNumber", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Barra de escaneo rápido para Pasajero 2 */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-[#1b2027] border border-white/10">
+                        <span className="text-[11px] font-bold uppercase text-[#dfb44f] flex items-center gap-1.5">
+                          <Users size={13} />
+                          Datos del 2º Pasajero (Acompañante)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => compPassportInputRef.current?.click()}
+                            disabled={!!uploadingCategory}
+                            className="px-2.5 py-1 rounded-lg bg-[#ba8728]/30 hover:bg-[#ba8728]/50 border border-[#ba8728]/50 text-[#dfb44f] text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+                          >
+                            <ScanLine size={11} />
+                            {uploadingCategory === "comp-pasaporte" ? "Leyendo..." : "Leer Pasaporte 2º Pax"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => compDniInputRef.current?.click()}
+                            disabled={!!uploadingCategory}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+                          >
+                            <ScanLine size={11} />
+                            {uploadingCategory === "comp-dni" ? "Leyendo..." : "Leer DNI 2º Pax"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Apellido / Nombre Acompañante */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
+                            Apellidos del Acompañante *
+                          </label>
+                          <input
+                            type="text"
+                            required={withCompanion}
+                            placeholder="MARTÍNEZ"
+                            value={companionData.lastName || ""}
+                            onChange={(e) => handleCompanionChange("lastName", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
+                            Nombres del Acompañante *
+                          </label>
+                          <input
+                            type="text"
+                            required={withCompanion}
+                            placeholder="MARÍA LAURA"
+                            value={companionData.firstName || ""}
+                            onChange={(e) => handleCompanionChange("firstName", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Documento, Nacimiento, Género del Acompañante */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Tipo Doc.</label>
+                          <select
+                            value={companionData.documentType || "Pasaporte"}
+                            onChange={(e) => handleCompanionChange("documentType", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          >
+                            <option value="Pasaporte">Pasaporte</option>
+                            <option value="DNI">DNI</option>
+                            <option value="Cedula">Cédula</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº DNI</label>
+                          <input
+                            type="text"
+                            placeholder="23456789"
+                            value={companionData.documentNumber || ""}
+                            onChange={(e) => handleCompanionChange("documentNumber", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacimiento</label>
+                          <input
+                            type="text"
+                            placeholder="DD/MM/AAAA"
+                            value={companionData.birthDate || ""}
+                            onChange={(e) => handleCompanionChange("birthDate", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Género</label>
+                          <select
+                            value={companionData.gender || "F"}
+                            onChange={(e) => handleCompanionChange("gender", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          >
+                            <option value="F">Femenino (F)</option>
+                            <option value="M">Masculino (M)</option>
+                            <option value="X">Otro (X)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Pasaporte y Teléfono del Acompañante */}
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº Pasaporte</label>
+                          <input
+                            type="text"
+                            placeholder="AAB987654"
+                            value={companionData.passportNumber || ""}
+                            onChange={(e) => handleCompanionChange("passportNumber", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white uppercase"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Venc. Pasaporte</label>
+                          <input
+                            type="date"
+                            value={companionData.passportExpiryDate || ""}
+                            onChange={(e) => handleCompanionChange("passportExpiryDate", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacionalidad</label>
+                          <input
+                            type="text"
+                            placeholder="Argentina"
+                            value={companionData.nationality || "Argentina"}
+                            onChange={(e) => handleCompanionChange("nationality", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Teléfono</label>
+                          <input
+                            type="tel"
+                            placeholder="+54 9 266..."
+                            value={companionData.phone || ""}
+                            onChange={(e) => handleCompanionChange("phone", e.target.value)}
+                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={inheritLogistics}
+                          onChange={(e) => setInheritLogistics(e.target.checked)}
+                          className="rounded text-[#ba8728] focus:ring-[#ba8728]"
+                        />
+                        <span className="text-[11px] text-white/80 font-semibold">
+                          Aplicar la misma ciudad, contacto de emergencia y traslados/hotel pre-viaje del Titular
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -726,17 +1401,6 @@ export default function PassengerModal({
                       Foto frente y dorso o archivo PDF del DNI.
                     </p>
                   </div>
-
-                  <input
-                    ref={dniInputRef}
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadFile("dni", file);
-                    }}
-                  />
 
                   {formData.docDniUrl ? (
                     <div className="flex items-center gap-2 pt-2 border-t border-white/5">
@@ -811,17 +1475,6 @@ export default function PassengerModal({
                     </p>
                   </div>
 
-                  <input
-                    ref={passportInputRef}
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadFile("pasaporte", file);
-                    }}
-                  />
-
                   {formData.docPassportUrl ? (
                     <div className="flex items-center gap-2 pt-2 border-t border-white/5">
                       <a
@@ -895,17 +1548,6 @@ export default function PassengerModal({
                     </p>
                   </div>
 
-                  <input
-                    ref={vaccineInputRef}
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadFile("vacuna", file);
-                    }}
-                  />
-
                   {formData.docVaccineUrl ? (
                     <div className="flex items-center gap-2 pt-2 border-t border-white/5">
                       <a
@@ -978,17 +1620,6 @@ export default function PassengerModal({
                     </p>
                   </div>
 
-                  <input
-                    ref={visaInputRef}
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadFile("visa", file);
-                    }}
-                  />
-
                   {formData.docVisaUrl ? (
                     <div className="flex items-center gap-2 pt-2 border-t border-white/5">
                       <a
@@ -1052,17 +1683,6 @@ export default function PassengerModal({
                       Poderes de menores, fichas médicas o comprobantes anexos.
                     </p>
                   </div>
-
-                  <input
-                    ref={otherInputRef}
-                    type="file"
-                    accept=".pdf,image/*,.doc,.docx"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadFile("otro", file);
-                    }}
-                  />
 
                   <button
                     type="button"
@@ -1136,19 +1756,19 @@ export default function PassengerModal({
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#dfb44f] mb-2">
                   Tipo de Habitación Contratada *
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                   {[
-                    { id: "doble_compartir", label: "Doble a Compartir", desc: "Viaja solo/a, busca comp." },
-                    { id: "single", label: "Single (Individual)", desc: "Habitación privada" },
-                    { id: "doble_matrimonial", label: "Doble Matrimonial", desc: "Cama matrimonial" },
+                    { id: "doble_compartir", label: "Doble a Compartir", desc: "Viaja solo/a o ya emparejado" },
+                    { id: "doble_matrimonial", label: "Doble Matrimonial", desc: "1 cama doble / pareja" },
                     { id: "doble_twin", label: "Doble Twin", desc: "2 camas separadas" },
                     { id: "triple", label: "Triple", desc: "3 camas" },
+                    { id: "single", label: "Single", desc: "Habitación individual" },
                   ].map((room) => (
                     <button
                       key={room.id}
                       type="button"
                       onClick={() => handleChange("roomType", room.id as RoomType)}
-                      className={`p-3.5 rounded-2xl border text-left transition-all ${
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                         formData.roomType === room.id
                           ? "bg-[#ba8728]/20 border-[#ba8728] text-white ring-1 ring-[#ba8728]"
                           : "bg-[#14181d] border-white/10 text-white/70 hover:border-white/30"
@@ -1161,57 +1781,118 @@ export default function PassengerModal({
                 </div>
               </div>
 
-              {/* Configuración según tipo de habitación */}
-              {formData.roomType === "doble_compartir" && (
+              {/* Si eligió carga conjunta de 2º pasajero, mostrar resumen de vínculo */}
+              {withCompanion && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-black uppercase text-emerald-300 flex items-center gap-1.5">
+                      <Check size={14} />
+                      Carga Conjunta Activada ({formData.roomType?.replace("_", " ")})
+                    </p>
+                    <p className="text-xs text-white/70 mt-0.5">
+                      Al guardar, se creará automáticamente junto a{" "}
+                      <strong className="text-white">
+                        {companionData.lastName || "Acompañante"} {companionData.firstName || ""}
+                      </strong>{" "}
+                      y quedarán emparejados en esta habitación.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("personal")}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold shrink-0"
+                  >
+                    Editar Datos 2º Pax
+                  </button>
+                </div>
+              )}
+
+              {/* Emparejamiento para CUALQUIER habitación compartida (Matrimonial, Twin, Doble a Compartir, Triple) */}
+              {formData.roomType !== "single" && !withCompanion && (
                 <div className="p-4 rounded-2xl bg-[#14181d] border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <h4 className="text-xs font-black uppercase text-[#dfb44f] tracking-wider">
-                      Emparejamiento en Doble a Compartir
+                      {formData.roomType === "doble_matrimonial"
+                        ? "Pareja / Cónyuge en Doble Matrimonial"
+                        : formData.roomType === "doble_twin"
+                        ? "Acompañante en Doble Twin"
+                        : formData.roomType === "triple"
+                        ? "Vincular Acompañante en Habitación Triple"
+                        : "Emparejamiento en Doble a Compartir"}
                     </h4>
-                    {formData.roomSeekingPartner ? (
+                    {formData.roomPartnerId ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold uppercase tracking-wider border border-emerald-500/40 flex items-center gap-1">
+                        <Check size={12} />
+                        Habitación Armada
+                      </span>
+                    ) : formData.roomType === "doble_compartir" ? (
                       <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold uppercase tracking-wider border border-amber-500/40">
                         Buscando Compañero/a
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold uppercase tracking-wider border border-emerald-500/40 flex items-center gap-1">
-                        <Check size={12} />
-                        Habitación Armada
+                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/60 text-[10px] font-bold uppercase tracking-wider">
+                        Sin acompañante vinculado aún
                       </span>
                     )}
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-semibold text-white/60 mb-1.5">
-                      Seleccionar Compañero/a de la misma salida:
+                      Emparejar con otro pasajero ya cargado en esta salida:
                     </label>
                     <select
                       value={formData.roomPartnerId || ""}
                       onChange={(e) => handleChange("roomPartnerId", e.target.value)}
                       className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#ba8728]"
                     >
-                      <option value="">-- Dejar libre en búsqueda de acompañante --</option>
+                      <option value="">
+                        {formData.roomType === "doble_compartir"
+                          ? "-- Dejar libre en búsqueda de acompañante --"
+                          : "-- Seleccionar acompañante ya cargado (o dejar pendiente) --"}
+                      </option>
                       {availablePartners.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.lastName}, {p.firstName} ({p.gender === "M" ? "Hombre" : "Mujer"} - {p.city})
+                          {p.lastName}, {p.firstName} ({p.gender === "M" ? "M" : p.gender === "F" ? "F" : "X"} · {p.roomType.replace("_", " ")}
+                          {p.city ? ` · ${p.city}` : ""})
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <p className="text-[11px] text-white/50 leading-relaxed">
-                    Si dejas este campo libre, el pasajero figurará en el tablero de Rooming como <strong>&quot;En búsqueda de acompañante&quot;</strong> para que operaciones pueda emparejarlo más adelante con otro cliente del mismo género.
+                    {formData.roomType === "doble_compartir"
+                      ? "Si lo dejás libre, figurará como \"Buscando acompañante\". Si elegís a alguien, ambos quedarán vinculados automáticamente."
+                      : formData.roomType === "triple"
+                      ? "Podés vincular dos personas aquí y asignar el mismo N° de Habitación (ej: \"Triple 1\") a los 3 integrantes."
+                      : "Al seleccionar un pasajero, ambos quedarán vinculados automáticamente en la misma habitación (" +
+                        formData.roomType?.replace("_", " ") +
+                        ")."}
                   </p>
+
+                  {!passenger && !formData.roomPartnerId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleCompanion(true);
+                        setActiveTab("personal");
+                      }}
+                      className="text-[11px] font-bold text-[#dfb44f] hover:underline flex items-center gap-1.5 pt-1 cursor-pointer"
+                    >
+                      <Users size={13} />
+                      ¿Todavía no cargaste a su pareja/amigo? Hacé clic acá para cargarlo juntos ahora
+                    </button>
+                  )}
                 </div>
               )}
 
               {/* Número de Habitación */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-white/70 mb-1.5">
-                  Número de Habitación / Rooming ID (Opcional)
+                  Número / Nombre de Habitación (Opcional)
                 </label>
                 <input
                   type="text"
-                  placeholder="Ej: Habitación 101 / Cama A"
+                  placeholder="Ej: Habitación 101 / Matrimonial Gómez-Martínez / Triple 1"
                   value={formData.roomNumber}
                   onChange={(e) => handleChange("roomNumber", e.target.value)}
                   className="w-full bg-[#14181d] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-[#ba8728]"
@@ -1523,11 +2204,15 @@ export default function PassengerModal({
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !!ocrStatus}
               className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#ba8728] to-[#dfb44f] hover:opacity-95 text-white font-black text-xs uppercase tracking-widest transition-all shadow-lg shadow-[#ba8728]/25 disabled:opacity-50 cursor-pointer"
             >
               <Save size={15} />
-              {saving ? "Guardando en la Nube..." : "Guardar Pasajero"}
+              {saving
+                ? "Guardando en la Nube..."
+                : withCompanion
+                ? "Guardar Ambos Pasajeros"
+                : "Guardar Pasajero"}
             </button>
           </div>
         </form>

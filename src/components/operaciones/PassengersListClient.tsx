@@ -60,15 +60,42 @@ export default function PassengersListClient({
     return matchesSearch && matchesDeparture && matchesRoom;
   });
 
-  const handlePaxSaved = (saved: PassengerPax) => {
+  const handlePaxSaved = (saved: PassengerPax, companion?: PassengerPax) => {
     setPassengers((prev) => {
-      const idx = prev.findIndex((p) => p.id === saved.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = saved;
-        return copy;
-      }
-      return [saved, ...prev];
+      let next = prev.map((p) => {
+        if (p.roomPartnerId === saved.id && p.id !== saved.roomPartnerId) {
+          return {
+            ...p,
+            roomPartnerId: undefined,
+            roomPartnerName: undefined,
+            roomSeekingPartner: p.roomType === "doble_compartir",
+          };
+        }
+        if (saved.roomPartnerId && p.id === saved.roomPartnerId) {
+          return {
+            ...p,
+            roomPartnerId: saved.id,
+            roomPartnerName: `${saved.lastName}, ${saved.firstName}`,
+            roomSeekingPartner: false,
+            roomType: saved.roomType,
+            roomNumber: saved.roomNumber || p.roomNumber,
+          };
+        }
+        return p;
+      });
+
+      const upsert = (item: PassengerPax) => {
+        const idx = next.findIndex((p) => p.id === item.id);
+        if (idx >= 0) {
+          next[idx] = item;
+        } else {
+          next = [item, ...next];
+        }
+      };
+
+      upsert(saved);
+      if (companion) upsert(companion);
+      return next;
     });
     setIsModalOpen(false);
     setEditingPax(null);

@@ -57,15 +57,42 @@ export default function OperationsDashboardClient({
     return exp < sixMonthsAhead;
   });
 
-  const handlePaxSaved = (savedPax: PassengerPax) => {
+  const handlePaxSaved = (savedPax: PassengerPax, companionPax?: PassengerPax) => {
     setPassengers((prev) => {
-      const idx = prev.findIndex((p) => p.id === savedPax.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = savedPax;
-        return copy;
-      }
-      return [savedPax, ...prev];
+      let next = prev.map((p) => {
+        if (p.roomPartnerId === savedPax.id && p.id !== savedPax.roomPartnerId) {
+          return {
+            ...p,
+            roomPartnerId: undefined,
+            roomPartnerName: undefined,
+            roomSeekingPartner: p.roomType === "doble_compartir",
+          };
+        }
+        if (savedPax.roomPartnerId && p.id === savedPax.roomPartnerId) {
+          return {
+            ...p,
+            roomPartnerId: savedPax.id,
+            roomPartnerName: `${savedPax.lastName}, ${savedPax.firstName}`,
+            roomSeekingPartner: false,
+            roomType: savedPax.roomType,
+            roomNumber: savedPax.roomNumber || p.roomNumber,
+          };
+        }
+        return p;
+      });
+
+      const upsert = (item: PassengerPax) => {
+        const idx = next.findIndex((p) => p.id === item.id);
+        if (idx >= 0) {
+          next[idx] = item;
+        } else {
+          next = [item, ...next];
+        }
+      };
+
+      upsert(savedPax);
+      if (companionPax) upsert(companionPax);
+      return next;
     });
     setIsPaxModalOpen(false);
     setEditingPax(null);

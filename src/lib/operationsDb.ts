@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { r2 } from "@/lib/r2";
-import { DepartureGroup, OperatorUser, PassengerPax } from "@/types/operations";
+import { DepartureGroup, OperatorUser, PassengerPax, RoomType } from "@/types/operations";
 
 const BUCKET = process.env.R2_BUCKET || "grupales-travel";
 const USERS_KEY = "db/operations_users.json";
@@ -604,6 +604,10 @@ export async function savePassenger(pax: PassengerPax): Promise<PassengerPax> {
   const index = passengers.findIndex((p) => p.id === pax.id);
   const now = new Date().toISOString();
 
+  // Guardar referencia del compañero anterior para desvincular si cambió
+  const previousPax = index >= 0 ? passengers[index] : null;
+  const oldPartnerId = previousPax?.roomPartnerId;
+
   // Cálculo automático del estado de documentación
   let docsStatus = pax.docsStatus;
   if (pax.passportExpiryDate) {
@@ -632,6 +636,35 @@ export async function savePassenger(pax: PassengerPax): Promise<PassengerPax> {
       updatedAt: now,
     };
     passengers.unshift(updatedPax);
+  }
+
+  // 1. Si tenía un compañero anterior y ahora cambió o se quitó, desvincular al anterior
+  if (oldPartnerId && oldPartnerId !== updatedPax.roomPartnerId) {
+    const oldPartner = passengers.find((p) => p.id === oldPartnerId);
+    if (oldPartner) {
+      oldPartner.roomPartnerId = undefined;
+      oldPartner.roomPartnerName = undefined;
+      oldPartner.roomSeekingPartner = oldPartner.roomType === "doble_compartir";
+      oldPartner.updatedAt = now;
+    }
+  }
+
+  // 2. Si tiene un nuevo compañero asignado, vincularlo mutuamente de manera recíproca
+  if (updatedPax.roomPartnerId) {
+    const partner = passengers.find((p) => p.id === updatedPax.roomPartnerId);
+    if (partner) {
+      partner.roomPartnerId = updatedPax.id;
+      partner.roomPartnerName = `${updatedPax.lastName}, ${updatedPax.firstName}`;
+      partner.roomSeekingPartner = false;
+      // Sincronizar tipo de habitación y número de habitación entre compañeros
+      if (updatedPax.roomType) {
+        partner.roomType = updatedPax.roomType;
+      }
+      if (updatedPax.roomNumber) {
+        partner.roomNumber = updatedPax.roomNumber;
+      }
+      partner.updatedAt = now;
+    }
   }
 
   memoryPassengers = passengers;
@@ -668,13 +701,18 @@ export async function deletePassenger(id: string): Promise<boolean> {
 export async function assignRoomPair(
   pax1Id: string,
   pax2Id: string,
-  roomNumber: string
+  roomNumber: string,
+  roomType?: RoomType
 ): Promise<boolean> {
   const passengers = await getPassengers();
   const pax1 = passengers.find((p) => p.id === pax1Id);
   const pax2 = passengers.find((p) => p.id === pax2Id);
 
   if (!pax1 || !pax2) return false;
+
+  const targetRoomType = roomType || pax1.roomType || "doble_compartir";
+  pax1.roomType = targetRoomType;
+  pax2.roomType = targetRoomType;
 
   pax1.roomNumber = roomNumber;
   pax1.roomPartnerId = pax2.id;
@@ -687,7 +725,9 @@ export async function assignRoomPair(
   pax2.roomSeekingPartner = false;
 
   memoryPassengers = passengers;
-  return await writeJsonToR2(PASSENGERS_KEY, passengers);
+  await writeJsonToR2(PASSENGERS_KEY, passengers);
+  writeJsonToLocal("passengers.json", passengers);
+  return true;
 }
 
 export async function unpairRoom(paxId: string): Promise<boolean> {
@@ -709,6 +749,8 @@ export async function unpairRoom(paxId: string): Promise<boolean> {
   pax.roomSeekingPartner = pax.roomType === "doble_compartir";
 
   memoryPassengers = passengers;
-  return await writeJsonToR2(PASSENGERS_KEY, passengers);
+  await writeJsonToR2(PASSENGERS_KEY, passengers);
+  writeJsonToLocal("passengers.json", passengers);
+  return true;
 }
 
