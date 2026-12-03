@@ -120,7 +120,7 @@ function DatePicker({ value, onChange, placeholder = "Seleccioná una fecha" }: 
   const selMonth = parsed ? parsed[1] - 1 : undefined;
   const selDay = parsed?.[2];
 
-  const [viewYear, setViewYear] = useState(selYear ?? 2026);
+  const [viewYear, setViewYear] = useState(selYear ?? 2027);
   const [viewMonth, setViewMonth] = useState(selMonth ?? 0);
 
   // Sincronizar vista si el valor cambia externamente
@@ -523,7 +523,7 @@ export default function DestinationForm({ initial, id }: Props) {
   const [badge, setBadge] = useState<string | null>(initial?.badge ?? null);
 
   // Detalles del viaje
-  const [year, setYear] = useState(initial?.year ?? 2026);
+  const [year, setYear] = useState(initial?.year ?? 2027);
   const [countries, setCountries] = useState(initial?.countries ?? 1);
   const [cities, setCities] = useState<number | null>(initial?.cities ?? null);
   const [days, setDays] = useState(initial?.days ?? 1);
@@ -563,7 +563,7 @@ export default function DestinationForm({ initial, id }: Props) {
     if (!slugManual) setSlug(slugify(val));
   }
 
-  // ── Autocompletar con IA ───────────────────────────────────────────────────
+  // ── Autocompletar con IA / Lector PDF nativo ───────────────────────────────
   async function handleGenerateAI() {
     if (!itineraryPath) return;
     setIsGenerating(true);
@@ -572,40 +572,19 @@ export default function DestinationForm({ initial, id }: Props) {
         ? itineraryPath
         : `${process.env.NEXT_PUBLIC_R2_PUBLIC_URL}/${itineraryPath}`;
 
-      const res = await fetch("https://n8n.grupalestravel.com.ar/webhook/relleno_de_pagina_web", {
+      const res = await fetch("/api/admin-autocomplete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pdfUrl }),
+        credentials: "include",
+        body: JSON.stringify({ itineraryPath, pdfUrl }),
       });
 
-      if (!res.ok) throw new Error("Error en la IA (n8n)");
-      let rawData = await res.json();
-
-      // Defensivo: Si n8n envuelve la respuesta en formato array o en objetos anidados de OpenAI
-      if (Array.isArray(rawData) && rawData[0]?.output?.[0]?.content?.[0]?.text) {
-        rawData = rawData[0].output[0].content[0].text;
-      } else if (Array.isArray(rawData)) {
-        rawData = rawData[0]; // Por si devuelve un array directo
-      } else if (rawData?.text && typeof rawData.text === "object") {
-        rawData = rawData.text; // Formato exacto del último screenshot (objeto con prop 'text')
-      } else if (rawData?.content?.[0]?.text) {
-        rawData = rawData.content[0].text;
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || "No se pudo autocompletar desde el PDF.");
       }
 
-      // Si por alguna razón la IA devolvió un string en lugar de un objeto puro (como Markdown)
-      if (typeof rawData === "string") {
-        try {
-          // Intentar limpiar marcadores json si existen
-          const cleanStr = rawData.replace(/```json\n?|\n?```/g, "").trim();
-          rawData = JSON.parse(cleanStr);
-        } catch (err) {
-          console.error("No se pudo parsear el string de la IA a JSON válido:", rawData);
-          throw new Error("El formato devuelto por la IA no es un JSON válido.");
-        }
-      }
-
-      const data = rawData;
-      console.log("IA Payload detectado:", data);
+      const data = payload.data || payload;
 
       if (data.title) handleTitleChange(data.title);
       if (data.region) setRegion(data.region);
@@ -614,16 +593,19 @@ export default function DestinationForm({ initial, id }: Props) {
       if (data.countries) setCountries(Number(data.countries));
       if (data.cities !== undefined) setCities(data.cities === null ? null : Number(data.cities));
       if (data.days) setDays(Number(data.days));
-      if (data.departure_date) setDepIso(esDateToIso(data.departure_date, Number(data.year)));
-      if (data.return_date) setRetIso(esDateToIso(data.return_date, Number(data.year)));
-      if (data.includes && Array.isArray(data.includes)) setIncludes(data.includes);
-
-      // Auto-set departure city if it seems they leave from somewhere other than Buenos Aires 
-      // (Optional smart logic, for now default to AI departure city if we had it, else keep Buenos Aires)
-      // Since AI doesn't return departure city yet in the updated prompt, we let the user manually change it.
-
-    } catch (e) {
-      alert("Error autocompletando con IA. Revisá la consola.");
+      if (data.departure_date) {
+        const parsedDep = esDateToIso(data.departure_date, Number(data.year) || year);
+        if (parsedDep) setDepIso(parsedDep);
+      }
+      if (data.return_date) {
+        const parsedRet = esDateToIso(data.return_date, Number(data.year) || year);
+        if (parsedRet) setRetIso(parsedRet);
+      }
+      if (data.includes && Array.isArray(data.includes) && data.includes.length > 0) {
+        setIncludes(data.includes);
+      }
+    } catch (e: any) {
+      alert(e?.message || "Error autocompletando el destino.");
       console.error(e);
     } finally {
       setIsGenerating(false);
