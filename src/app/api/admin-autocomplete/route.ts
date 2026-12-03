@@ -56,21 +56,224 @@ function cleanJsonResponse(text: string): Record<string, any> | null {
   }
 }
 
-function detectRegion(text: string): "europa" | "america" | "asia" | "africa-mo" | "oceania" {
-  const lower = text.toLowerCase();
-  if (/(tailandia|bangkok|phuket|jap[oó]n|tokio|kioto|vietnam|india|china|bali|camboya|singapur|corea)/.test(lower)) {
-    return "asia";
+type RegionCode = "europa" | "america" | "asia" | "africa-mo" | "oceania";
+
+const REGION_KEYWORDS: Record<RegionCode, string[]> = {
+  europa: [
+    "españa", "portugal", "italia", "francia", "inglaterra", "reino unido", "alemania",
+    "austria", "suiza", "grecia", "república checa", "hungría", "polonia", "croacia",
+    "países bajos", "holanda", "bélgica", "irlanda", "escocia", "ibérica", "europea",
+    "europa", "madrid", "barcelona", "lisboa", "oporto", "sevilla", "granada", "valencia",
+    "salamanca", "segovia", "ávila", "fátima", "mérida", "santiago de compostela",
+    "roma", "venecia", "florencia", "milán", "sicilia", "nápoles", "parís", "londres",
+    "viena", "praga", "budapest", "atenas", "mykonos", "santorini", "amsterdam", "toledo",
+  ],
+  america: [
+    "calafate", "ushuaia", "glaciar", "perito moreno", "bariloche", "patagonia",
+    "perú", "cusco", "machu picchu", "costa rica", "san josé", "méxico", "cancún",
+    "playa del carmen", "riviera maya", "nueva york", "new york", "miami", "orlando",
+    "estados unidos", "brasil", "río de janeiro", "colombia", "cartagena", "cuba",
+    "panamá", "canadá", "cataratas", "iguazú", "salta", "jujuy", "mendoza",
+  ],
+  asia: [
+    "tailandia", "bangkok", "phuket", "chiang mai", "krabi", "japón", "tokio", "kioto",
+    "vietnam", "hanói", "india", "delhi", "agra", "jaipur", "china", "pekín", "shanghái",
+    "bali", "indonesia", "camboya", "singapur", "corea", "seúl", "malasia",
+  ],
+  "africa-mo": [
+    "egipto", "el cairo", "cairo", "lúxor", "aswán", "hurghada", "hurgada", "mar rojo",
+    "turquía", "estambul", "capadocia", "efeso", "pamukkale", "dubái", "dubai",
+    "abu dhabi", "emiratos", "marruecos", "marrakech", "casablanca", "fez",
+    "sudáfrica", "ciudad del cabo", "kruger", "johannesburgo", "kenia", "tanzania",
+    "jordania", "petra", "israel", "jerusalén",
+  ],
+  oceania: [
+    "australia", "sídney", "sidney", "melbourne", "nueva zelanda", "auckland", "queenstown",
+  ],
+};
+
+function countWordHits(lowerText: string, keyword: string): number {
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`(?<![a-záéíóúñ])${escaped}(?![a-záéíóúñ])`, "gi");
+  const matches = lowerText.match(regex);
+  return matches ? Math.min(matches.length, 3) : 0; // cap por keyword para evitar sesgo
+}
+
+function detectRegion(text: string): RegionCode {
+  // Analizar principalmente las primeras 5000 letras (portada, mapa, intro, vuelos e inicio de itinerario)
+  const sample = text.slice(0, 6000).toLowerCase();
+  const scores: Record<RegionCode, number> = {
+    europa: 0,
+    america: 0,
+    asia: 0,
+    "africa-mo": 0,
+    oceania: 0,
+  };
+
+  for (const [region, words] of Object.entries(REGION_KEYWORDS) as [RegionCode, string[]][]) {
+    let score = 0;
+    for (const w of words) {
+      const hits = countWordHits(sample, w);
+      if (hits > 0) {
+        score += 1 + hits * 0.5;
+      }
+    }
+    scores[region] = score;
   }
-  if (/(egipto|cairo|l[uú]xor|hurghada|hurgada|turqu[ií]a|estambul|capadocia|dub[aá]i|emiratos|marruecos|sud[aá]frica|ciudad del cabo|kruger|kenia|tanzania|jordania|petra|israel)/.test(lower)) {
-    return "africa-mo";
+
+  let bestRegion: RegionCode = "europa";
+  let bestScore = -1;
+  for (const [region, score] of Object.entries(scores) as [RegionCode, number][]) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestRegion = region;
+    }
   }
-  if (/(australia|s[ií]dney|melbourne|nueva zelanda|auckland|queenstown)/.test(lower)) {
-    return "oceania";
+  return bestRegion;
+}
+
+function formatDateMatch(dayStr: string, monthStr: string, yearNum: number): string {
+  const day = Number(dayStr);
+  const monthNum = MONTH_NAME_TO_NUM[monthStr.toLowerCase()];
+  if (day >= 1 && day <= 31 && monthNum) {
+    return `${day} ${MONTHS_SHORT_ES[monthNum - 1]} ${yearNum}`;
   }
-  if (/(calafate|ushuaia|glaciar|perito moreno|bariloche|patagonia|per[uú]|cusco|machu picchu|lima|costa rica|san jos[eé]|m[eé]xico|canc[uú]n|playa del carmen|riviera maya|nueva york|new york|miami|estados unidos|brasil|r[ií]o|colombia|cartagena|cuba|panam[aá]|canad[aá])/.test(lower)) {
-    return "america";
+  return "";
+}
+
+function extractTitle(lines: string[], filePath: string, year: number): string {
+  // 1. Buscar línea exacta tipo "GIRA IBÉRICA 2027" o "ITALIA & SICILIA 2027" (mayúsculas + año, sin palabras de tarifas/legales)
+  const badTitleWords = /(salida grupal|precio|tarifa|suplemento|condiciones|cancelaci[oó]n|total de d[ií]as|ezeiza|arribo|salida desde|itinerario|paquete plus|hoteles)/i;
+  const titledWithYear = lines.find(
+    (l) =>
+      l.length >= 6 &&
+      l.length <= 55 &&
+      /\b202[6-9]\b/.test(l) &&
+      !badTitleWords.test(l) &&
+      /[A-ZÁÉÍÓÚÑ]{3,}/.test(l) &&
+      l === l.toUpperCase()
+  );
+  if (titledWithYear) return titledWithYear;
+
+  // 2. Buscar frase "La Gira Ibérica propone..." o "Un viaje por..."
+  const introTitleMatch = lines.join(" ").match(/\bLa\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3})\s+propone\b/);
+  if (introTitleMatch) {
+    return `${introTitleMatch[1].toUpperCase()} ${year}`;
   }
-  return "europa";
+
+  // 3. Derivar del nombre de archivo si no es genérico ("upload-...")
+  const fileBase = filePath.split("/").pop()?.replace(/\.\w+$/, "") || "";
+  if (fileBase && !/^upload-/i.test(fileBase)) {
+    const cleanFileTitle = fileBase
+      .replace(/-\d{10,}$/g, "")
+      .replace(/[-_]+/g, " ")
+      .trim()
+      .toUpperCase();
+    if (cleanFileTitle) {
+      return /\b202[5-9]\b/.test(cleanFileTitle) ? cleanFileTitle : `${cleanFileTitle} ${year}`;
+    }
+  }
+
+  return `SALIDA GRUPAL ${year}`;
+}
+
+function detectCountriesCount(text: string): number {
+  const explicit = text.match(/(\d{1,2})\s*pa[ií]ses?\b/i);
+  if (explicit) return Math.min(15, Math.max(1, Number(explicit[1])));
+
+  // Eliminar menciones de origen/regreso a Argentina ("desde Argentina", "hacia Argentina", "Ezeiza")
+  const cleaned = text
+    .slice(0, 6000)
+    .replace(/(?:desde|hacia|a)\s+argentina/gi, "")
+    .toLowerCase();
+
+  const knownCountries = [
+    "españa", "portugal", "italia", "francia", "inglaterra", "reino unido", "alemania",
+    "austria", "suiza", "grecia", "república checa", "hungría", "polonia", "croacia",
+    "países bajos", "bélgica", "irlanda", "turquía", "egipto", "dubái", "emiratos árabes",
+    "marruecos", "sudáfrica", "jordania", "israel", "kenia", "tanzania",
+    "tailandia", "japón", "vietnam", "india", "china", "indonesia", "camboya", "singapur",
+    "perú", "costa rica", "méxico", "estados unidos", "brasil", "colombia", "cuba", "canadá",
+    "australia", "nueva zelanda",
+  ];
+
+  let count = 0;
+  for (const c of knownCountries) {
+    if (countWordHits(cleaned, c) > 0) count++;
+  }
+  return Math.max(1, Math.min(15, count || 1));
+}
+
+function detectCitiesCount(text: string, lines: string[]): number | null {
+  const explicit = text.match(/(\d{1,2})\s*ciudades?\b/i);
+  if (explicit) return Math.min(25, Math.max(1, Number(explicit[1])));
+
+  // Buscar franja de ciudades separadas por "·" (ej: "MADRID · SEGOVIA · ÁVILA · ...")
+  const dotLines = lines.filter((l) => (l.match(/·/g) || []).length >= 2 && !/pa[ií]s|d[ií]as|ezeiza|vuelos/i.test(l));
+  if (dotLines.length > 0) {
+    const citySet = new Set<string>();
+    for (const dl of dotLines.slice(0, 3)) {
+      dl.split(/[·&]/).forEach((part) => {
+        const clean = part.trim().toUpperCase();
+        if (clean.length >= 3 && clean.length <= 30 && !/SALIDA|VIAJE|MAPA/i.test(clean)) {
+          citySet.add(clean);
+        }
+      });
+    }
+    if (citySet.size >= 2) return Math.min(25, citySet.size);
+  }
+  return null;
+}
+
+function extractCleanDescription(normalized: string, title: string, days: number): string {
+  // Reconstruir párrafos uniendo líneas continuas (cuando la línea anterior no termina en punto)
+  const rawLines = normalized.split("\n").map((l) => l.replace(/\s+/g, " ").trim());
+  const paragraphs: string[] = [];
+  let current = "";
+
+  for (const line of rawLines) {
+    if (!line) {
+      if (current) {
+        paragraphs.push(current.trim());
+        current = "";
+      }
+      continue;
+    }
+    if (!current) {
+      current = line;
+    } else if (/[.!?]$/.test(current) || /^[A-ZÁÉÍÓÚÑ0-9\s·•\-]{3,35}$/.test(line)) {
+      paragraphs.push(current.trim());
+      current = line;
+    } else {
+      current += " " + line;
+    }
+  }
+  if (current) paragraphs.push(current.trim());
+
+  const validParagraphs = paragraphs.filter(
+    (p) =>
+      p.length >= 90 &&
+      p.length <= 900 &&
+      /[a-záéíóúñ]{4,}/.test(p) &&
+      !/(condiciones|cancelaci[oó]n|tarifa|preventa|vuelos publicados|pasaporte|early check|maleteros|seña|dep[oó]sito|www\.|grupalestravel)/i.test(p)
+  );
+
+  if (validParagraphs.length > 0) {
+    // Tomar el párrafo introductorio más rico (primer párrafo descriptivo largo) y recortar a 2-3 oraciones completas
+    const best = validParagraphs[0];
+    const sentences = best.match(/[^.!?]+[.!?]+/g) || [best];
+    let result = "";
+    for (const s of sentences) {
+      if ((result + " " + s).trim().length <= 420) {
+        result = (result + " " + s).trim();
+      } else {
+        break;
+      }
+    }
+    return result || best.slice(0, 380).trim();
+  }
+
+  return `Salida grupal acompañada ${title}. Programa de ${days} días con coordinación permanente y servicios seleccionados.`;
 }
 
 function parseItineraryFromText(rawText: string, filePath: string) {
@@ -78,112 +281,89 @@ function parseItineraryFromText(rawText: string, filePath: string) {
   const lines = normalized
     .split("\n")
     .map((l) => l.replace(/\s+/g, " ").trim())
-    .filter((l) => l.length > 2);
+    .filter((l) => l.length > 1);
 
   // 1. Año
   const yearMatch = (normalized + " " + filePath).match(/\b(202[6-9]|2030)\b/);
   const year = yearMatch ? Number(yearMatch[1]) : 2027;
 
-  // 2. Título: buscar línea destacada o derivar del nombre de archivo
-  const fileBase = filePath.split("/").pop()?.replace(/\.\w+$/, "") || "";
-  const cleanFileTitle = fileBase
-    .replace(/-\d{10,}$/g, "")
-    .replace(/[-_]+/g, " ")
-    .trim()
-    .toUpperCase();
+  // 2. Título
+  const title = extractTitle(lines, filePath, year);
 
-  const headingCandidate = lines.find(
-    (l) =>
-      l.length >= 6 &&
-      l.length <= 55 &&
-      !/(grupales travel|legajo|itinerario|p[aá]gina|www\.|http|@|tel[eé]fono)/i.test(l) &&
-      /[a-záéíóúñ]{3,}/i.test(l)
-  );
-  let title = headingCandidate && headingCandidate.length <= 45
-    ? headingCandidate.toUpperCase()
-    : cleanFileTitle || `SALIDA GRUPAL ${year}`;
-  if (!/\b202[5-9]\b/.test(title)) {
-    title = `${title} ${year}`;
-  }
+  // 3. Región (por puntaje ponderado de países y ciudades)
+  const region = detectRegion(`${title}\n${normalized}`);
 
-  // 3. Región
-  const region = detectRegion(`${title} ${normalized.slice(0, 4000)}`);
-
-  // 4. Días
+  // 4. Días ("Total de días: 17" o "17 días" o máximo "DÍA XX")
   let days = 10;
-  const daysExplicit = normalized.match(/(\d{1,2})\s*d[ií]as\b/i);
+  const totalDaysMatch = normalized.match(/total\s+de\s+d[ií]as\s*:?\s*(\d{1,2})/i);
+  const daysExplicit = totalDaysMatch || normalized.match(/(\d{1,2})\s*d[ií]as\b/i);
   if (daysExplicit) {
     days = Math.min(35, Math.max(2, Number(daysExplicit[1])));
   } else {
-    const dayMarkers = normalized.match(/\bd[ií]a\s+(\d{1,2})\b/gi);
+    const dayMarkers = normalized.match(/\bd[ií]a\s+0?(\d{1,2})\b/gi);
     if (dayMarkers && dayMarkers.length > 0) {
       const nums = dayMarkers.map((m) => Number(m.replace(/\D/g, ""))).filter((n) => n > 0 && n <= 40);
       if (nums.length > 0) days = Math.max(...nums);
     }
   }
 
-  // 5. Países y ciudades explícitos si aparecen
-  const countriesMatch = normalized.match(/(\d{1,2})\s*pa[ií]ses?\b/i);
-  const countries = countriesMatch ? Math.min(15, Math.max(1, Number(countriesMatch[1]))) : 1;
+  // 5. Países y ciudades
+  const countries = detectCountriesCount(`${title}\n${normalized}`);
+  const cities = detectCitiesCount(normalized, lines);
 
-  const citiesMatch = normalized.match(/(\d{1,2})\s*ciudades?\b/i);
-  const cities = citiesMatch ? Math.min(25, Math.max(1, Number(citiesMatch[1]))) : null;
+  // 6. Fechas de salida y regreso: priorizar etiquetas explícitas ("Salida desde Ezeiza:", "Arribo a Ezeiza:", "Regreso:")
+  let departure_date = "";
+  let return_date = "";
 
-  // 6. Fechas de salida y regreso ("24 de Enero de 2027", "24 Ene 2027", "24/01/2027")
-  const foundDates: string[] = [];
-  const textDateRegex = /\b(\d{1,2})\s*(?:de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?:\s*(?:de\s+)?(202[6-9]))?\b/gi;
-  let m: RegExpExecArray | null;
-  while ((m = textDateRegex.exec(normalized)) !== null && foundDates.length < 4) {
-    const day = Number(m[1]);
-    const monthNum = MONTH_NAME_TO_NUM[m[2].toLowerCase()];
-    const y = m[3] ? Number(m[3]) : year;
-    if (day >= 1 && day <= 31 && monthNum) {
-      const formatted = `${day} ${MONTHS_SHORT_ES[monthNum - 1]} ${y}`;
-      if (!foundDates.includes(formatted)) foundDates.push(formatted);
-    }
-  }
-
-  if (foundDates.length === 0) {
-    const slashRegex = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](202[6-9])\b/g;
-    while ((m = slashRegex.exec(normalized)) !== null && foundDates.length < 4) {
-      const day = Number(m[1]);
-      const monthNum = Number(m[2]);
-      const y = Number(m[3]);
-      if (day >= 1 && day <= 31 && monthNum >= 1 && monthNum <= 12) {
-        const formatted = `${day} ${MONTHS_SHORT_ES[monthNum - 1]} ${y}`;
-        if (!foundDates.includes(formatted)) foundDates.push(formatted);
-      }
-    }
-  }
-
-  const departure_date = foundDates[0] || "";
-  const return_date = foundDates[1] || "";
-
-  // 7. Servicios incluidos (buscar sección INCLUYE)
-  const includes: string[] = [];
-  const incluyeMatch = normalized.match(/(?:el programa incluye|servicios incluidos|incluye)\s*:?\s*([\s\S]{20,1200}?)(?:no incluye|tarifas|itinerario|d[ií]a\s*1|$)/i);
-  if (incluyeMatch) {
-    const rawBullets = incluyeMatch[1]
-      .split(/\n|[•●▪✔✓\-–]/)
-      .map((s) => s.replace(/\s+/g, " ").trim())
-      .filter((s) => s.length >= 6 && s.length <= 120);
-    for (const b of rawBullets) {
-      if (!includes.includes(b) && includes.length < 10) {
-        includes.push(b);
-      }
-    }
-  }
-
-  // 8. Descripción resumida
-  const descCandidates = lines.filter(
-    (l) =>
-      l.length >= 65 &&
-      l.length <= 320 &&
-      !/(itinerario sujeto|tarifa sujeta|impuestos|percepci[oó]n|condiciones generales|seña|dep[oó]sito)/i.test(l)
+  const datePattern = "(\\d{1,2})\\s*(?:de\\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?:\\s*(?:de\\s+)?(202[6-9]))?";
+  const depLabeled = normalized.match(
+    new RegExp(`(?:salida\\s*(?:desde\\s*[a-z]+|grupal)?|fecha\\s*de\\s*salida)\\s*:?\\s*${datePattern}`, "i")
   );
-  const description =
-    descCandidates.slice(0, 2).join(" ") ||
-    `Salida grupal acompañada ${title}. Programa de ${days} días con coordinación permanente y servicios seleccionados.`;
+  if (depLabeled) {
+    departure_date = formatDateMatch(depLabeled[1], depLabeled[2], depLabeled[3] ? Number(depLabeled[3]) : year);
+  }
+
+  const retLabeled = normalized.match(
+    new RegExp(`(?:arribo\\s*(?:a\\s*[a-z]+)?|regreso|vuelta|fecha\\s*de\\s*regreso)\\s*:?\\s*${datePattern}`, "i")
+  );
+  if (retLabeled) {
+    return_date = formatDateMatch(retLabeled[1], retLabeled[2], retLabeled[3] ? Number(retLabeled[3]) : year);
+  }
+
+  // Fallback a bloques de vuelos ("12 SEP IBERIA ... EZEIZA", "28 SEP IBERIA ... EZEIZA") o fechas generales
+  if (!departure_date || !return_date) {
+    const foundDates: string[] = [];
+    const generalRegex = new RegExp(`\\b${datePattern}\\b`, "gi");
+    let m: RegExpExecArray | null;
+    while ((m = generalRegex.exec(normalized)) !== null && foundDates.length < 20) {
+      const formatted = formatDateMatch(m[1], m[2], m[3] ? Number(m[3]) : year);
+      if (formatted && !foundDates.includes(formatted)) {
+        foundDates.push(formatted);
+      }
+    }
+    if (!departure_date && foundDates.length > 0) departure_date = foundDates[0];
+    if (!return_date && foundDates.length > 1) return_date = foundDates[foundDates.length - 1];
+  }
+
+  // 7. Servicios incluidos (NUESTRO PRECIO INCLUYE / EL PROGRAMA INCLUYE / INCLUYE)
+  const includes: string[] = [];
+  const incluyeMatch = normalized.match(
+    /(?:nuestro\s+precio\s+incluye|el\s+programa\s+incluye|servicios\s+incluidos)\s*:?\s*([\s\S]{20,2000}?)(?:mejora\s+tu\s+experiencia|precio\s+no\s+incluye|no\s+incluye|tarifa\s+por|hoteles\s+previstos|$)/i
+  );
+  if (incluyeMatch) {
+    const rawItems = incluyeMatch[1]
+      .split(/\n|[•●▪✔✓]/)
+      .map((s) => s.replace(/\s+/g, " ").replace(/^[•\-–\s]+/, "").trim())
+      .filter((s) => s.length >= 6 && s.length <= 140);
+    for (const item of rawItems) {
+      if (!includes.includes(item) && includes.length < 12) {
+        includes.push(item.replace(/\.$/, ""));
+      }
+    }
+  }
+
+  // 8. Descripción completa
+  const description = extractCleanDescription(normalized, title, days);
 
   return {
     title,
