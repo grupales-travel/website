@@ -23,16 +23,38 @@ import {
   Users,
   ScanLine,
   Sparkles,
+  Plus,
 } from "lucide-react";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (pax: PassengerPax, companion?: PassengerPax) => void;
+  onSave: (pax: PassengerPax, extraPassengers?: PassengerPax[]) => void;
   passenger: PassengerPax | null;
   departures: DepartureGroup[];
   allPassengers: PassengerPax[];
   currentUser: OperatorUser | null;
+}
+
+function createEmptyCompanionDraft(seedOffset = 1, defaultGender: "M" | "F" | "X" = "F"): Partial<PassengerPax> {
+  return {
+    id: `pax-${Date.now() + seedOffset}`,
+    firstName: "",
+    lastName: "",
+    documentType: "Pasaporte",
+    documentNumber: "",
+    birthDate: "",
+    gender: defaultGender,
+    nationality: "Argentina",
+    passportNumber: "",
+    passportIssueDate: "",
+    passportExpiryDate: "",
+    phone: "",
+    email: "",
+    docDniUrl: "",
+    docPassportUrl: "",
+    documents: [],
+  };
 }
 
 export default function PassengerModal({
@@ -51,36 +73,17 @@ export default function PassengerModal({
   const [ocrStatus, setOcrStatus] = useState<string | null>(null);
   const [ocrSuccessMsg, setOcrSuccessMsg] = useState<string | null>(null);
 
-  // Carga conjunta de acompañante (Pareja / Amigos / Familia)
+  // Carga conjunta de acompañantes (Pareja / Triple / Familia / Amigos)
   const [withCompanion, setWithCompanion] = useState(false);
   const [inheritLogistics, setInheritLogistics] = useState(true);
-  const [companionData, setCompanionData] = useState<Partial<PassengerPax>>({
-    id: "",
-    firstName: "",
-    lastName: "",
-    documentType: "Pasaporte",
-    documentNumber: "",
-    birthDate: "",
-    gender: "F",
-    nationality: "Argentina",
-    passportNumber: "",
-    passportIssueDate: "",
-    passportExpiryDate: "",
-    phone: "",
-    email: "",
-    docDniUrl: "",
-    docPassportUrl: "",
-    documents: [],
-  });
+  const [companions, setCompanions] = useState<Partial<PassengerPax>[]>([]);
 
-  // Referencias a inputs de archivos ocultos
+  // Referencias a inputs de archivos ocultos (Titular)
   const dniInputRef = useRef<HTMLInputElement>(null);
   const passportInputRef = useRef<HTMLInputElement>(null);
   const visaInputRef = useRef<HTMLInputElement>(null);
   const vaccineInputRef = useRef<HTMLInputElement>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
-  const compDniInputRef = useRef<HTMLInputElement>(null);
-  const compPassportInputRef = useRef<HTMLInputElement>(null);
 
   // Estado del formulario
   const [formData, setFormData] = useState<Partial<PassengerPax>>({
@@ -183,24 +186,7 @@ export default function PassengerModal({
         transferAirportIn: false,
         internalNotes: "",
       });
-      setCompanionData({
-        id: `pax-${ts + 1}`,
-        firstName: "",
-        lastName: "",
-        documentType: "Pasaporte",
-        documentNumber: "",
-        birthDate: "",
-        gender: "F",
-        nationality: "Argentina",
-        passportNumber: "",
-        passportIssueDate: "",
-        passportExpiryDate: "",
-        phone: "",
-        email: "",
-        docDniUrl: "",
-        docPassportUrl: "",
-        documents: [],
-      });
+      setCompanions([createEmptyCompanionDraft(1, "F")]);
     }
   }, [passenger, departures]);
 
@@ -258,22 +244,56 @@ export default function PassengerModal({
 
       return next;
     });
+
+    // Si activa Triple dentro de carga conjunta y solo tenía 1 acompañante, agregar el 3º automáticamente
+    if (field === "roomType" && value === "triple" && withCompanion && companions.length < 2) {
+      setCompanions((prev) => {
+        if (prev.length >= 2) return prev;
+        return [...prev, createEmptyCompanionDraft(prev.length + 2, "M")];
+      });
+    }
   };
 
-  const handleCompanionChange = (field: keyof PassengerPax, value: any) => {
-    setCompanionData((prev) => ({ ...prev, [field]: value }));
+  const handleCompanionChange = (index: number, field: keyof PassengerPax, value: any) => {
+    setCompanions((prev) =>
+      prev.map((comp, idx) => (idx === index ? { ...comp, [field]: value } : comp))
+    );
+  };
+
+  const handleAddCompanion = () => {
+    setCompanions((prev) => [...prev, createEmptyCompanionDraft(prev.length + 2, "M")]);
+  };
+
+  const handleRemoveCompanion = (index: number) => {
+    setCompanions((prev) => {
+      const updated = prev.filter((_, idx) => idx !== index);
+      if (updated.length === 0) {
+        setWithCompanion(false);
+        return [createEmptyCompanionDraft(1, "F")];
+      }
+      return updated;
+    });
   };
 
   const handleToggleCompanion = (enabled: boolean) => {
     setWithCompanion(enabled);
     if (enabled) {
+      const targetRoomType =
+        formData.roomType === "single" ? "doble_matrimonial" : formData.roomType || "doble_matrimonial";
       setFormData((prev) => ({
         ...prev,
         roomPartnerId: undefined,
         roomPartnerName: undefined,
         roomSeekingPartner: false,
-        roomType: prev.roomType === "single" ? "doble_matrimonial" : prev.roomType || "doble_matrimonial",
+        roomType: targetRoomType,
       }));
+      setCompanions((prev) => {
+        if (targetRoomType === "triple" && prev.length < 2) {
+          const base = prev.length > 0 ? prev : [createEmptyCompanionDraft(1, "F")];
+          return [...base, createEmptyCompanionDraft(base.length + 2, "M")];
+        }
+        return prev.length > 0 ? prev : [createEmptyCompanionDraft(1, "F")];
+      });
     } else {
       setFormData((prev) => ({
         ...prev,
@@ -324,15 +344,16 @@ export default function PassengerModal({
   const handleUploadFile = async (
     category: PaxDocumentCategory,
     file: File,
-    target: "primary" | "companion" = "primary"
+    target: "primary" | number = "primary"
   ) => {
     if (!file) return;
 
-    const uploadKey = target === "companion" ? `comp-${category}` : category;
-    const targetPaxId =
-      target === "companion"
-        ? companionData.id || `pax-${Date.now() + 1}`
-        : formData.id || `pax-${Date.now()}`;
+    const isComp = typeof target === "number";
+    const compIndex = isComp ? target : -1;
+    const uploadKey = isComp ? `comp-${compIndex}-${category}` : category;
+    const targetPaxId = isComp
+      ? companions[compIndex]?.id || `pax-${Date.now() + compIndex + 1}`
+      : formData.id || `pax-${Date.now()}`;
 
     try {
       setUploadingCategory(uploadKey);
@@ -343,8 +364,8 @@ export default function PassengerModal({
       const shouldExtract = category === "pasaporte" || category === "dni";
       if (shouldExtract) {
         setOcrStatus(
-          target === "companion"
-            ? "Leyendo documento del acompañante..."
+          isComp
+            ? `Leyendo documento del ${compIndex + 2}º pasajero...`
             : "Leyendo datos del documento automáticamente..."
         );
       }
@@ -386,20 +407,23 @@ export default function PassengerModal({
         uploadedBy: currentUser?.name || "Operador",
       };
 
-      const forceOverwrite = !passenger; // En pasajeros nuevos sobrescribe, en existentes completa los campos vacíos o pasaporte
+      const forceOverwrite = !passenger;
 
-      if (target === "companion") {
-        setCompanionData((prev) => {
-          let next: Partial<PassengerPax> = { ...prev };
-          if (category === "dni") next.docDniUrl = uploadData.url;
-          if (category === "pasaporte") next.docPassportUrl = uploadData.url;
-          next.documents = [newDoc, ...(prev.documents || [])];
-          next.docAttachmentUrl = next.docPassportUrl || next.docDniUrl || uploadData.url;
-          if (extractRes?.ok && extractRes.data) {
-            next = mergeExtractedIntoFields(next, extractRes.data, true);
-          }
-          return next;
-        });
+      if (isComp) {
+        setCompanions((prev) =>
+          prev.map((comp, idx) => {
+            if (idx !== compIndex) return comp;
+            let next: Partial<PassengerPax> = { ...comp };
+            if (category === "dni") next.docDniUrl = uploadData.url;
+            if (category === "pasaporte") next.docPassportUrl = uploadData.url;
+            next.documents = [newDoc, ...(comp.documents || [])];
+            next.docAttachmentUrl = next.docPassportUrl || next.docDniUrl || uploadData.url;
+            if (extractRes?.ok && extractRes.data) {
+              next = mergeExtractedIntoFields(next, extractRes.data, true);
+            }
+            return next;
+          })
+        );
       } else {
         setFormData((prev) => {
           let next: Partial<PassengerPax> = { ...prev };
@@ -432,7 +456,7 @@ export default function PassengerModal({
 
       if (shouldExtract) {
         if (extractRes?.ok && extractRes.data) {
-          const who = target === "companion" ? "del Acompañante" : "del Pasajero";
+          const who = isComp ? `del ${compIndex + 2}º Pasajero` : "del Pasajero Titular";
           setOcrSuccessMsg(
             `✓ Datos ${who} autocompletados mediante ${extractRes.sourceLabel}. Verificá que coincidan exactamente con el documento.`
           );
@@ -480,27 +504,49 @@ export default function PassengerModal({
       return;
     }
 
-    if (withCompanion && (!companionData.firstName?.trim() || !companionData.lastName?.trim())) {
-      setError("Activaste la carga conjunta: por favor completá Apellido y Nombre del acompañante (o desactivá la opción).");
-      return;
+    if (withCompanion) {
+      const missingIdx = companions.findIndex((c) => !c.firstName?.trim() || !c.lastName?.trim());
+      if (missingIdx >= 0) {
+        setError(
+          `Activaste la carga conjunta: por favor completá Apellido y Nombre del ${missingIdx + 2}º pasajero (o quitalo con el ícono de tacho).`
+        );
+        return;
+      }
     }
 
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      const primaryId = formData.id || `pax-${Date.now()}`;
-      const companionId = withCompanion ? companionData.id || `pax-${Date.now() + 1}` : undefined;
+      const ts = Date.now();
+      const primaryId = formData.id || `pax-${ts}`;
+      const primLastName = formData.lastName.trim().toUpperCase();
+      const primFirstName = formData.firstName.trim().toUpperCase();
+
+      const activeCompanions = withCompanion ? companions : [];
+      const totalInGroup = 1 + activeCompanions.length;
 
       const resolvedRoomType: RoomType = withCompanion
         ? formData.roomType === "single"
-          ? "doble_matrimonial"
-          : (formData.roomType || "doble_matrimonial")
+          ? activeCompanions.length >= 2
+            ? "triple"
+            : "doble_matrimonial"
+          : (formData.roomType || (activeCompanions.length >= 2 ? "triple" : "doble_matrimonial"))
         : (formData.roomType || "doble_compartir");
 
-      const compLastName = companionData.lastName?.trim().toUpperCase() || "";
-      const compFirstName = companionData.firstName?.trim().toUpperCase() || "";
-      const primLastName = formData.lastName.trim().toUpperCase();
-      const primFirstName = formData.firstName.trim().toUpperCase();
+      const isMultiGroup = withCompanion && (activeCompanions.length >= 2 || resolvedRoomType === "triple");
+      const sharedRoomGroupId = isMultiGroup ? formData.roomGroupId || `room-${ts}` : undefined;
+      const sharedRoomNumber =
+        formData.roomNumber?.trim() || (isMultiGroup ? `Triple ${primLastName}` : "");
+
+      const compIds = activeCompanions.map((c, idx) => c.id || `pax-${ts + idx + 1}`);
+      const firstCompLast = activeCompanions[0]?.lastName?.trim().toUpperCase() || "";
+      const firstCompFirst = activeCompanions[0]?.firstName?.trim().toUpperCase() || "";
+
+      const primaryPartnerName = withCompanion
+        ? isMultiGroup
+          ? `Grupo ${primLastName} (${totalInGroup} pax)`
+          : `${firstCompLast}, ${firstCompFirst}`
+        : (formData.roomPartnerName || undefined);
 
       const payload: PassengerPax = {
         id: primaryId,
@@ -538,11 +584,10 @@ export default function PassengerModal({
         docVaccineUrl: formData.docVaccineUrl || "",
         documents: formData.documents || [],
         roomType: resolvedRoomType,
-        roomNumber: formData.roomNumber || "",
-        roomPartnerId: withCompanion ? companionId : (formData.roomPartnerId || undefined),
-        roomPartnerName: withCompanion
-          ? `${compLastName}, ${compFirstName}`
-          : (formData.roomPartnerName || undefined),
+        roomNumber: sharedRoomNumber,
+        roomGroupId: sharedRoomGroupId || formData.roomGroupId,
+        roomPartnerId: withCompanion ? compIds[0] : (formData.roomPartnerId || undefined),
+        roomPartnerName: primaryPartnerName,
         roomSeekingPartner: withCompanion
           ? false
           : resolvedRoomType === "doble_compartir" && !formData.roomPartnerId,
@@ -577,24 +622,30 @@ export default function PassengerModal({
       }
 
       const savedPrimary = (await res1.json()) as PassengerPax;
+      const savedCompanions: PassengerPax[] = [];
 
-      // Si también cargó el acompañante, guardarlo secuencialmente y vincularlos
-      if (withCompanion && companionId) {
+      // Guardar secuencialmente cada acompañante cargado en la reserva
+      for (let i = 0; i < activeCompanions.length; i++) {
+        const comp = activeCompanions[i];
+        const compId = compIds[i];
+        const cLast = comp.lastName?.trim().toUpperCase() || "";
+        const cFirst = comp.firstName?.trim().toUpperCase() || "";
+
         const companionPayload: PassengerPax = {
-          id: companionId,
+          id: compId,
           departureId: formData.departureId!,
-          firstName: compFirstName,
-          lastName: compLastName,
-          documentType: companionData.documentType || "Pasaporte",
-          documentNumber: companionData.documentNumber?.trim() || "",
-          birthDate: companionData.birthDate || "",
-          gender: companionData.gender || "F",
-          nationality: companionData.nationality || "Argentina",
-          passportNumber: companionData.passportNumber?.trim().toUpperCase(),
-          passportIssueDate: companionData.passportIssueDate || "",
-          passportExpiryDate: companionData.passportExpiryDate || "",
-          phone: companionData.phone || (inheritLogistics ? formData.phone || "" : ""),
-          email: companionData.email || "",
+          firstName: cFirst,
+          lastName: cLast,
+          documentType: comp.documentType || "Pasaporte",
+          documentNumber: comp.documentNumber?.trim() || "",
+          birthDate: comp.birthDate || "",
+          gender: comp.gender || "F",
+          nationality: comp.nationality || "Argentina",
+          passportNumber: comp.passportNumber?.trim().toUpperCase(),
+          passportIssueDate: comp.passportIssueDate || "",
+          passportExpiryDate: comp.passportExpiryDate || "",
+          phone: comp.phone || (inheritLogistics ? formData.phone || "" : ""),
+          email: comp.email || "",
           city: inheritLogistics ? formData.city || "" : "",
           province: inheritLogistics ? formData.province || "" : "",
           emergencyContactName: inheritLogistics ? formData.emergencyContactName || "" : "",
@@ -604,21 +655,24 @@ export default function PassengerModal({
           hasUsaVisa: false,
           usaVisaExpiry: "",
           hasYellowFever: false,
-          docsStatus: isPassportExpiringSoon(companionData.passportExpiryDate)
+          docsStatus: isPassportExpiringSoon(comp.passportExpiryDate)
             ? "pasaporte_por_vencer"
-            : (companionData.docPassportUrl || companionData.docDniUrl || companionData.passportNumber)
+            : (comp.docPassportUrl || comp.docDniUrl || comp.passportNumber)
             ? "completo"
             : "incompleto",
-          docAttachmentUrl: companionData.docAttachmentUrl || companionData.docPassportUrl || companionData.docDniUrl || "",
-          docDniUrl: companionData.docDniUrl || "",
-          docPassportUrl: companionData.docPassportUrl || "",
+          docAttachmentUrl: comp.docAttachmentUrl || comp.docPassportUrl || comp.docDniUrl || "",
+          docDniUrl: comp.docDniUrl || "",
+          docPassportUrl: comp.docPassportUrl || "",
           docVisaUrl: "",
           docVaccineUrl: "",
-          documents: companionData.documents || [],
+          documents: comp.documents || [],
           roomType: resolvedRoomType,
-          roomNumber: formData.roomNumber || "",
+          roomNumber: sharedRoomNumber,
+          roomGroupId: sharedRoomGroupId,
           roomPartnerId: primaryId,
-          roomPartnerName: `${primLastName}, ${primFirstName}`,
+          roomPartnerName: isMultiGroup
+            ? `Grupo ${primLastName} (${totalInGroup} pax)`
+            : `${primLastName}, ${primFirstName}`,
           roomSeekingPartner: false,
           busInbound: inheritLogistics ? Boolean(formData.busInbound) : false,
           busInboundRoute: inheritLogistics ? formData.busInboundRoute || "" : "",
@@ -628,30 +682,31 @@ export default function PassengerModal({
           hotelPreName: inheritLogistics ? formData.hotelPreName || "" : "",
           transferAirportOut: inheritLogistics ? Boolean(formData.transferAirportOut) : false,
           transferAirportIn: inheritLogistics ? Boolean(formData.transferAirportIn) : false,
-          internalNotes: `Viaja junto a ${primLastName}, ${primFirstName}`,
+          internalNotes: `Reserva conjunta junto a ${primLastName}, ${primFirstName}`,
           createdBy: currentUser?.name || "Operaciones",
           createdAt: nowIso,
           updatedAt: nowIso,
         };
 
-        const res2 = await fetch("/api/operaciones/pasajeros", {
+        const resComp = await fetch("/api/operaciones/pasajeros", {
           method: "POST",
           headers,
           credentials: "include",
           body: JSON.stringify(companionPayload),
         });
 
-        if (!res2.ok) {
-          const errData2 = await res2.json().catch(() => ({}));
-          throw new Error(errData2.error || "El titular se guardó, pero hubo un error al guardar el acompañante");
+        if (!resComp.ok) {
+          const errComp = await resComp.json().catch(() => ({}));
+          throw new Error(
+            errComp.error || `Se guardó el titular, pero falló al guardar el ${i + 2}º pasajero`
+          );
         }
 
-        const savedCompanion = (await res2.json()) as PassengerPax;
-        onSave(savedPrimary, savedCompanion);
-        return;
+        const savedComp = (await resComp.json()) as PassengerPax;
+        savedCompanions.push(savedComp);
       }
 
-      onSave(savedPrimary);
+      onSave(savedPrimary, savedCompanions.length > 0 ? savedCompanions : undefined);
     } catch (err: any) {
       setError(err.message || "Error al conectar con la base de datos");
       setSaving(false);
@@ -839,28 +894,6 @@ export default function PassengerModal({
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) handleUploadFile("otro", file, "primary");
-              e.target.value = "";
-            }}
-          />
-          <input
-            ref={compPassportInputRef}
-            type="file"
-            accept=".pdf,image/*"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleUploadFile("pasaporte", file, "companion");
-              e.target.value = "";
-            }}
-          />
-          <input
-            ref={compDniInputRef}
-            type="file"
-            accept=".pdf,image/*"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleUploadFile("dni", file, "companion");
               e.target.value = "";
             }}
           />
@@ -1124,7 +1157,7 @@ export default function PassengerModal({
                 )}
               </div>
 
-              {/* SECCIÓN CARGA CONJUNTA: PAREJAS / AMIGOS / FAMILIA (Solo al cargar nuevo pax) */}
+              {/* SECCIÓN CARGA CONJUNTA: PAREJAS / TRIPLES / FAMILIA / GRUPOS (Solo al cargar nuevo pax) */}
               {!passenger && (
                 <div className={`p-4 rounded-2xl border transition-all space-y-4 ${
                   withCompanion
@@ -1141,11 +1174,11 @@ export default function PassengerModal({
                       />
                       <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
                         <Users size={15} className="text-[#dfb44f]" />
-                        ¿Contratan juntos (Pareja / Amigos / Familia)? Cargar 2º Pasajero ahora
+                        ¿Contratan juntos (Pareja / Triple / Familia)? Cargar grupo ahora
                       </span>
                     </label>
                     <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white/10 text-white/70">
-                      Doble Matrimonial / Twin / Triple
+                      {withCompanion ? `${1 + companions.length} pasajeros en reserva` : "Doble / Triple / Familia"}
                     </span>
                   </div>
 
@@ -1155,14 +1188,14 @@ export default function PassengerModal({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-[#dfb44f] mb-1.5">
-                            Tipo de Habitación para ambos *
+                            Tipo de Habitación del Grupo *
                           </label>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {[
                               { id: "doble_matrimonial", label: "Matrimonial" },
                               { id: "doble_twin", label: "Doble Twin" },
+                              { id: "triple", label: "Triple (3 pax)" },
                               { id: "doble_compartir", label: "Doble Comp." },
-                              { id: "triple", label: "Triple" },
                             ].map((rt) => (
                               <button
                                 key={rt.id}
@@ -1182,11 +1215,11 @@ export default function PassengerModal({
 
                         <div>
                           <label className="block text-[11px] font-bold uppercase tracking-wider text-white/60 mb-1.5">
-                            N° Habitación (Opcional)
+                            N° / Nombre Habitación (Opcional)
                           </label>
                           <input
                             type="text"
-                            placeholder="Ej: Hab 101"
+                            placeholder="Ej: Triple López / Hab 101"
                             value={formData.roomNumber}
                             onChange={(e) => handleChange("roomNumber", e.target.value)}
                             className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
@@ -1194,166 +1227,212 @@ export default function PassengerModal({
                         </div>
                       </div>
 
-                      {/* Barra de escaneo rápido para Pasajero 2 */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-[#1b2027] border border-white/10">
-                        <span className="text-[11px] font-bold uppercase text-[#dfb44f] flex items-center gap-1.5">
-                          <Users size={13} />
-                          Datos del 2º Pasajero (Acompañante)
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => compPassportInputRef.current?.click()}
-                            disabled={!!uploadingCategory}
-                            className="px-2.5 py-1 rounded-lg bg-[#ba8728]/30 hover:bg-[#ba8728]/50 border border-[#ba8728]/50 text-[#dfb44f] text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+                      {/* Lista dinámica de Acompañantes (2º, 3º, 4º...) */}
+                      <div className="space-y-4">
+                        {companions.map((comp, idx) => (
+                          <div
+                            key={comp.id || idx}
+                            className="p-3.5 rounded-2xl bg-[#161a20] border border-white/15 space-y-3"
                           >
-                            <ScanLine size={11} />
-                            {uploadingCategory === "comp-pasaporte" ? "Leyendo..." : "Leer Pasaporte 2º Pax"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => compDniInputRef.current?.click()}
-                            disabled={!!uploadingCategory}
-                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer"
-                          >
-                            <ScanLine size={11} />
-                            {uploadingCategory === "comp-dni" ? "Leyendo..." : "Leer DNI 2º Pax"}
-                          </button>
-                        </div>
+                            {/* Barra superior de cada acompañante + OCR */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-white/10">
+                              <span className="text-[11px] font-black uppercase text-[#dfb44f] flex items-center gap-1.5">
+                                <Users size={13} />
+                                Pasajero #{idx + 2} (Acompañante)
+                              </span>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="px-2.5 py-1 rounded-lg bg-[#ba8728]/30 hover:bg-[#ba8728]/50 border border-[#ba8728]/50 text-[#dfb44f] text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer">
+                                  <ScanLine size={11} />
+                                  {uploadingCategory === `comp-${idx}-pasaporte`
+                                    ? "Leyendo..."
+                                    : `Leer Pasaporte #${idx + 2}`}
+                                  <input
+                                    type="file"
+                                    accept=".pdf,image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) handleUploadFile("pasaporte", file, idx);
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+
+                                <label className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer">
+                                  <ScanLine size={11} />
+                                  {uploadingCategory === `comp-${idx}-dni`
+                                    ? "Leyendo..."
+                                    : `Leer DNI #${idx + 2}`}
+                                  <input
+                                    type="file"
+                                    accept=".pdf,image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) handleUploadFile("dni", file, idx);
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCompanion(idx)}
+                                  className="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-red-300 transition-colors cursor-pointer"
+                                  title={`Quitar Pasajero #${idx + 2}`}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Apellido / Nombre Acompañante */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
+                                  Apellidos (Pax #{idx + 2}) *
+                                </label>
+                                <input
+                                  type="text"
+                                  required={withCompanion}
+                                  placeholder="MARTÍNEZ"
+                                  value={comp.lastName || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "lastName", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
+                                  Nombres (Pax #{idx + 2}) *
+                                </label>
+                                <input
+                                  type="text"
+                                  required={withCompanion}
+                                  placeholder="MARÍA LAURA"
+                                  value={comp.firstName || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "firstName", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Documento, Nacimiento, Género del Acompañante */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Tipo Doc.</label>
+                                <select
+                                  value={comp.documentType || "Pasaporte"}
+                                  onChange={(e) => handleCompanionChange(idx, "documentType", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                >
+                                  <option value="Pasaporte">Pasaporte</option>
+                                  <option value="DNI">DNI</option>
+                                  <option value="Cedula">Cédula</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº DNI</label>
+                                <input
+                                  type="text"
+                                  placeholder="23456789"
+                                  value={comp.documentNumber || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "documentNumber", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacimiento</label>
+                                <input
+                                  type="text"
+                                  placeholder="DD/MM/AAAA"
+                                  value={comp.birthDate || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "birthDate", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Género</label>
+                                <select
+                                  value={comp.gender || "F"}
+                                  onChange={(e) => handleCompanionChange(idx, "gender", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                >
+                                  <option value="F">Femenino (F)</option>
+                                  <option value="M">Masculino (M)</option>
+                                  <option value="X">Otro (X)</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* Pasaporte y Teléfono del Acompañante */}
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº Pasaporte</label>
+                                <input
+                                  type="text"
+                                  placeholder="AAB987654"
+                                  value={comp.passportNumber || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "passportNumber", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white uppercase"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Venc. Pasaporte</label>
+                                <input
+                                  type="date"
+                                  value={comp.passportExpiryDate || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "passportExpiryDate", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacionalidad</label>
+                                <input
+                                  type="text"
+                                  placeholder="Argentina"
+                                  value={comp.nationality || "Argentina"}
+                                  onChange={(e) => handleCompanionChange(idx, "nationality", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-white/60 mb-1">Teléfono</label>
+                                <input
+                                  type="tel"
+                                  placeholder="+54 9 266..."
+                                  value={comp.phone || ""}
+                                  onChange={(e) => handleCompanionChange(idx, "phone", e.target.value)}
+                                  className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
                       </div>
 
-                      {/* Apellido / Nombre Acompañante */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
-                            Apellidos del Acompañante *
-                          </label>
-                          <input
-                            type="text"
-                            required={withCompanion}
-                            placeholder="MARTÍNEZ"
-                            value={companionData.lastName || ""}
-                            onChange={(e) => handleCompanionChange("lastName", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold uppercase text-white/70 mb-1">
-                            Nombres del Acompañante *
-                          </label>
-                          <input
-                            type="text"
-                            required={withCompanion}
-                            placeholder="MARÍA LAURA"
-                            value={companionData.firstName || ""}
-                            onChange={(e) => handleCompanionChange("firstName", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-sm text-white uppercase placeholder:text-white/30"
-                          />
-                        </div>
-                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleAddCompanion}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[#dfb44f] text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          Agregar {companions.length + 2}º Pasajero (Triple / Familia / Grupo)
+                        </button>
 
-                      {/* Documento, Nacimiento, Género del Acompañante */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Tipo Doc.</label>
-                          <select
-                            value={companionData.documentType || "Pasaporte"}
-                            onChange={(e) => handleCompanionChange("documentType", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          >
-                            <option value="Pasaporte">Pasaporte</option>
-                            <option value="DNI">DNI</option>
-                            <option value="Cedula">Cédula</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº DNI</label>
+                        <label className="flex items-center gap-2 cursor-pointer">
                           <input
-                            type="text"
-                            placeholder="23456789"
-                            value={companionData.documentNumber || ""}
-                            onChange={(e) => handleCompanionChange("documentNumber", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                            type="checkbox"
+                            checked={inheritLogistics}
+                            onChange={(e) => setInheritLogistics(e.target.checked)}
+                            className="rounded text-[#ba8728] focus:ring-[#ba8728]"
                           />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacimiento</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/AAAA"
-                            value={companionData.birthDate || ""}
-                            onChange={(e) => handleCompanionChange("birthDate", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Género</label>
-                          <select
-                            value={companionData.gender || "F"}
-                            onChange={(e) => handleCompanionChange("gender", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          >
-                            <option value="F">Femenino (F)</option>
-                            <option value="M">Masculino (M)</option>
-                            <option value="X">Otro (X)</option>
-                          </select>
-                        </div>
+                          <span className="text-[11px] text-white/80 font-semibold">
+                            Compartir ciudad, contacto y logística Pre/Post del Titular
+                          </span>
+                        </label>
                       </div>
-
-                      {/* Pasaporte y Teléfono del Acompañante */}
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nº Pasaporte</label>
-                          <input
-                            type="text"
-                            placeholder="AAB987654"
-                            value={companionData.passportNumber || ""}
-                            onChange={(e) => handleCompanionChange("passportNumber", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white uppercase"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Venc. Pasaporte</label>
-                          <input
-                            type="date"
-                            value={companionData.passportExpiryDate || ""}
-                            onChange={(e) => handleCompanionChange("passportExpiryDate", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Nacionalidad</label>
-                          <input
-                            type="text"
-                            placeholder="Argentina"
-                            value={companionData.nationality || "Argentina"}
-                            onChange={(e) => handleCompanionChange("nationality", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-white/60 mb-1">Teléfono</label>
-                          <input
-                            type="tel"
-                            placeholder="+54 9 266..."
-                            value={companionData.phone || ""}
-                            onChange={(e) => handleCompanionChange("phone", e.target.value)}
-                            className="w-full bg-[#1b2027] border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
-                          />
-                        </div>
-                      </div>
-
-                      <label className="flex items-center gap-2 cursor-pointer pt-1">
-                        <input
-                          type="checkbox"
-                          checked={inheritLogistics}
-                          onChange={(e) => setInheritLogistics(e.target.checked)}
-                          className="rounded text-[#ba8728] focus:ring-[#ba8728]"
-                        />
-                        <span className="text-[11px] text-white/80 font-semibold">
-                          Aplicar la misma ciudad, contacto de emergencia y traslados/hotel pre-viaje del Titular
-                        </span>
-                      </label>
                     </div>
                   )}
                 </div>
@@ -1781,20 +1860,22 @@ export default function PassengerModal({
                 </div>
               </div>
 
-              {/* Si eligió carga conjunta de 2º pasajero, mostrar resumen de vínculo */}
+              {/* Si eligió carga conjunta de múltiples pasajeros, mostrar resumen de vínculo */}
               {withCompanion && (
                 <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-black uppercase text-emerald-300 flex items-center gap-1.5">
                       <Check size={14} />
-                      Carga Conjunta Activada ({formData.roomType?.replace("_", " ")})
+                      Carga Conjunta Activada ({1 + companions.length} pasajeros · {formData.roomType?.replace("_", " ")})
                     </p>
                     <p className="text-xs text-white/70 mt-0.5">
-                      Al guardar, se creará automáticamente junto a{" "}
+                      Al guardar, se creará junto a:{" "}
                       <strong className="text-white">
-                        {companionData.lastName || "Acompañante"} {companionData.firstName || ""}
+                        {companions
+                          .map((c, i) => `${c.lastName || `Pasajero #${i + 2}`} ${c.firstName || ""}`.trim())
+                          .join(" + ")}
                       </strong>{" "}
-                      y quedarán emparejados en esta habitación.
+                      y quedarán vinculados automáticamente en el mismo grupo/habitación.
                     </p>
                   </div>
                   <button
@@ -1802,7 +1883,7 @@ export default function PassengerModal({
                     onClick={() => setActiveTab("personal")}
                     className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold shrink-0"
                   >
-                    Editar Datos 2º Pax
+                    Editar Grupo ({1 + companions.length} pax)
                   </button>
                 </div>
               )}
@@ -2211,7 +2292,7 @@ export default function PassengerModal({
               {saving
                 ? "Guardando en la Nube..."
                 : withCompanion
-                ? "Guardar Ambos Pasajeros"
+                ? `Guardar ${1 + companions.length} Pasajeros`
                 : "Guardar Pasajero"}
             </button>
           </div>

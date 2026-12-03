@@ -48,12 +48,20 @@ export default function RoomingHubClient({
   const pairedRooms: { [key: string]: PassengerPax[] } = {};
   const singleRooms: PassengerPax[] = [];
   const tripleRooms: PassengerPax[] = [];
+  const groupedTripleRooms: { [key: string]: PassengerPax[] } = {};
 
   depPax.forEach((p) => {
     if (p.roomType === "single") {
       singleRooms.push(p);
     } else if (p.roomType === "triple") {
       tripleRooms.push(p);
+      const tKey =
+        p.roomGroupId ||
+        (p.roomNumber?.trim() ? `num:${p.roomNumber.trim().toLowerCase()}` : p.roomPartnerId ? [p.id, p.roomPartnerId].sort().join("_") : p.id);
+      if (!groupedTripleRooms[tKey]) groupedTripleRooms[tKey] = [];
+      if (!groupedTripleRooms[tKey].some((existing) => existing.id === p.id)) {
+        groupedTripleRooms[tKey].push(p);
+      }
     } else if (p.roomPartnerId) {
       const pairKey = [p.id, p.roomPartnerId].sort().join("_");
       if (!pairedRooms[pairKey]) pairedRooms[pairKey] = [];
@@ -222,8 +230,8 @@ export default function RoomingHubClient({
 
             <div className="bg-[#1f242c] p-4 rounded-2xl border border-white/10">
               <p className="text-[10px] font-bold uppercase text-white/50">Habitaciones Triples</p>
-              <p className="text-2xl font-black text-white mt-1">{tripleRooms.length}</p>
-              <p className="text-[11px] text-white/60 mt-0.5">{tripleRooms.length * 3} pasajeros</p>
+              <p className="text-2xl font-black text-white mt-1">{Object.keys(groupedTripleRooms).length}</p>
+              <p className="text-[11px] text-white/60 mt-0.5">{tripleRooms.length} pasajeros</p>
             </div>
 
             <div className={`p-4 rounded-2xl border ${seekingPartner.length > 0 ? "bg-amber-500/10 border-amber-500/40" : "bg-[#1f242c] border-white/10"}`}>
@@ -386,31 +394,35 @@ export default function RoomingHubClient({
                 );
               })}
 
-              {tripleRooms.map((pax, idx) => (
-                <div
-                  key={pax.id}
-                  className="bg-[#1f242c] p-4 rounded-2xl border border-indigo-400/25 space-y-3"
-                >
-                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <div>
-                      <span className="text-xs font-black uppercase text-indigo-300 block">
-                        Habitación Triple #{idx + 1}
+              {Object.entries(groupedTripleRooms).map(([tKey, occupants], idx) => {
+                const rNum = occupants.find((o) => o.roomNumber)?.roomNumber;
+                return (
+                  <div
+                    key={tKey}
+                    className="bg-[#1f242c] p-4 rounded-2xl border border-indigo-400/30 space-y-3"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                      <div>
+                        <span className="text-xs font-black uppercase text-indigo-300 block">
+                          Habitación Triple #{idx + 1}
+                        </span>
+                        {rNum && <span className="text-[10px] text-white/50">{rNum}</span>}
+                      </div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
+                        Triple ({occupants.length}/3)
                       </span>
-                      {pax.roomNumber && <span className="text-[10px] text-white/50">{pax.roomNumber}</span>}
                     </div>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
-                      Triple
-                    </span>
+                    <div className="space-y-2">
+                      {occupants.map((occ) => (
+                        <div key={occ.id} className="p-2 rounded-lg bg-[#14181d] text-xs">
+                          <p className="font-bold text-white">{occ.lastName}, {occ.firstName}</p>
+                          <p className="text-[10px] text-white/50">Doc: {occ.passportNumber || occ.documentNumber} ({occ.gender})</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#14181d] text-xs">
-                    <p className="font-bold text-white">{pax.lastName}, {pax.firstName}</p>
-                    <p className="text-[10px] text-white/50">Doc: {pax.passportNumber || pax.documentNumber} ({pax.gender})</p>
-                    {pax.roomPartnerName && (
-                      <p className="text-[10px] text-indigo-300 mt-0.5">Vinculado con: {pax.roomPartnerName}</p>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
               {singleRooms.map((pax, idx) => (
                 <div

@@ -71,26 +71,31 @@ export default function DepartureDetailClient({
     );
   });
 
-  const handlePaxSaved = (saved: PassengerPax, companion?: PassengerPax) => {
+  const handlePaxSaved = (saved: PassengerPax, extraPassengers?: PassengerPax[]) => {
+    const allSaved = [saved, ...(extraPassengers || [])];
+    const isMultiGroup = allSaved.length > 2 || saved.roomType === "triple" || Boolean(saved.roomGroupId);
+
     setPassengers((prev) => {
       let next = prev.map((p) => {
-        if (p.roomPartnerId === saved.id && p.id !== saved.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: undefined,
-            roomPartnerName: undefined,
-            roomSeekingPartner: p.roomType === "doble_compartir",
-          };
-        }
-        if (saved.roomPartnerId && p.id === saved.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: saved.id,
-            roomPartnerName: `${saved.lastName}, ${saved.firstName}`,
-            roomSeekingPartner: false,
-            roomType: saved.roomType,
-            roomNumber: saved.roomNumber || p.roomNumber,
-          };
+        if (!isMultiGroup) {
+          if (p.roomPartnerId === saved.id && p.id !== saved.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: undefined,
+              roomPartnerName: undefined,
+              roomSeekingPartner: p.roomType === "doble_compartir",
+            };
+          }
+          if (saved.roomPartnerId && p.id === saved.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: saved.id,
+              roomPartnerName: `${saved.lastName}, ${saved.firstName}`,
+              roomSeekingPartner: false,
+              roomType: saved.roomType,
+              roomNumber: saved.roomNumber || p.roomNumber,
+            };
+          }
         }
         return p;
       });
@@ -104,8 +109,7 @@ export default function DepartureDetailClient({
         }
       };
 
-      upsert(saved);
-      if (companion) upsert(companion);
+      allSaved.forEach(upsert);
       return next;
     });
     setIsPaxModalOpen(false);
@@ -301,12 +305,20 @@ export default function DepartureDetailClient({
   const pairedRooms: { [key: string]: PassengerPax[] } = {};
   const singleRooms: PassengerPax[] = [];
   const tripleRooms: PassengerPax[] = [];
+  const groupedTripleRooms: { [key: string]: PassengerPax[] } = {};
 
   passengers.forEach((p) => {
     if (p.roomType === "single") {
       singleRooms.push(p);
     } else if (p.roomType === "triple") {
       tripleRooms.push(p);
+      const tKey =
+        p.roomGroupId ||
+        (p.roomNumber?.trim() ? `num:${p.roomNumber.trim().toLowerCase()}` : p.roomPartnerId ? [p.id, p.roomPartnerId].sort().join("_") : p.id);
+      if (!groupedTripleRooms[tKey]) groupedTripleRooms[tKey] = [];
+      if (!groupedTripleRooms[tKey].some((existing) => existing.id === p.id)) {
+        groupedTripleRooms[tKey].push(p);
+      }
     } else if (p.roomPartnerId) {
       // Ordenar por ID para agrupar ambos en la misma clave
       const pairKey = [p.id, p.roomPartnerId].sort().join("_");
@@ -755,7 +767,7 @@ export default function DepartureDetailClient({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black uppercase text-white tracking-wide">
-                Habitaciones Asignadas ({Object.keys(pairedRooms).length + singleRooms.length + (tripleRooms.length > 0 ? 1 : 0)} registros)
+                Habitaciones Asignadas ({Object.keys(pairedRooms).length + Object.keys(groupedTripleRooms).length + singleRooms.length} habitaciones)
               </h3>
               <button
                 onClick={() => window.print()}
@@ -804,32 +816,38 @@ export default function DepartureDetailClient({
                 );
               })}
 
-              {/* Habitaciones Triples */}
-              {tripleRooms.map((pax, idx) => (
-                <div
-                  key={pax.id}
-                  className="bg-[#1f242c] p-4 rounded-2xl border border-indigo-400/25 space-y-3"
-                >
-                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <div>
-                      <span className="text-xs font-black uppercase text-indigo-300 block">
-                        Habitación Triple #{idx + 1}
+              {/* Habitaciones Triples (agrupadas por reserva/grupo/nro habitación) */}
+              {Object.entries(groupedTripleRooms).map(([tKey, occupants], idx) => {
+                const rNum = occupants.find((o) => o.roomNumber)?.roomNumber;
+                return (
+                  <div
+                    key={tKey}
+                    className="bg-[#1f242c] p-4 rounded-2xl border border-indigo-400/30 space-y-3"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                      <div>
+                        <span className="text-xs font-black uppercase text-indigo-300 block">
+                          Habitación Triple #{idx + 1}
+                        </span>
+                        {rNum && <span className="text-[10px] text-white/50">{rNum}</span>}
+                      </div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
+                        Triple ({occupants.length}/3)
                       </span>
-                      {pax.roomNumber && <span className="text-[10px] text-white/50">{pax.roomNumber}</span>}
                     </div>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
-                      Triple
-                    </span>
+                    <div className="space-y-2">
+                      {occupants.map((occ) => (
+                        <div key={occ.id} className="p-2 rounded-lg bg-[#14181d] text-xs flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-white">{occ.lastName}, {occ.firstName}</p>
+                            <p className="text-[10px] text-white/50">Doc: {occ.passportNumber || occ.documentNumber} ({occ.gender})</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#14181d] text-xs">
-                    <p className="font-bold text-white">{pax.lastName}, {pax.firstName}</p>
-                    <p className="text-[10px] text-white/50">Doc: {pax.passportNumber || pax.documentNumber} ({pax.gender})</p>
-                    {pax.roomPartnerName && (
-                      <p className="text-[10px] text-indigo-300 mt-0.5">Vinculado con: {pax.roomPartnerName}</p>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
               {/* Habitaciones Singles */}
               {singleRooms.map((pax, idx) => (

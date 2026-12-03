@@ -57,26 +57,31 @@ export default function OperationsDashboardClient({
     return exp < sixMonthsAhead;
   });
 
-  const handlePaxSaved = (savedPax: PassengerPax, companionPax?: PassengerPax) => {
+  const handlePaxSaved = (savedPax: PassengerPax, extraPassengers?: PassengerPax[]) => {
+    const allSaved = [savedPax, ...(extraPassengers || [])];
+    const isMultiGroup = allSaved.length > 2 || savedPax.roomType === "triple" || Boolean(savedPax.roomGroupId);
+
     setPassengers((prev) => {
       let next = prev.map((p) => {
-        if (p.roomPartnerId === savedPax.id && p.id !== savedPax.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: undefined,
-            roomPartnerName: undefined,
-            roomSeekingPartner: p.roomType === "doble_compartir",
-          };
-        }
-        if (savedPax.roomPartnerId && p.id === savedPax.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: savedPax.id,
-            roomPartnerName: `${savedPax.lastName}, ${savedPax.firstName}`,
-            roomSeekingPartner: false,
-            roomType: savedPax.roomType,
-            roomNumber: savedPax.roomNumber || p.roomNumber,
-          };
+        if (!isMultiGroup) {
+          if (p.roomPartnerId === savedPax.id && p.id !== savedPax.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: undefined,
+              roomPartnerName: undefined,
+              roomSeekingPartner: p.roomType === "doble_compartir",
+            };
+          }
+          if (savedPax.roomPartnerId && p.id === savedPax.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: savedPax.id,
+              roomPartnerName: `${savedPax.lastName}, ${savedPax.firstName}`,
+              roomSeekingPartner: false,
+              roomType: savedPax.roomType,
+              roomNumber: savedPax.roomNumber || p.roomNumber,
+            };
+          }
         }
         return p;
       });
@@ -90,8 +95,7 @@ export default function OperationsDashboardClient({
         }
       };
 
-      upsert(savedPax);
-      if (companionPax) upsert(companionPax);
+      allSaved.forEach(upsert);
       return next;
     });
     setIsPaxModalOpen(false);

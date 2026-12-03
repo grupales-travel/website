@@ -638,8 +638,10 @@ export async function savePassenger(pax: PassengerPax): Promise<PassengerPax> {
     passengers.unshift(updatedPax);
   }
 
-  // 1. Si tenía un compañero anterior y ahora cambió o se quitó, desvincular al anterior
-  if (oldPartnerId && oldPartnerId !== updatedPax.roomPartnerId) {
+  const isMultiGroupRoom = updatedPax.roomType === "triple" || Boolean(updatedPax.roomGroupId);
+
+  // 1. Si es habitación doble 1-a-1 y tenía un compañero anterior que cambió o se quitó, desvincular al anterior
+  if (!isMultiGroupRoom && oldPartnerId && oldPartnerId !== updatedPax.roomPartnerId) {
     const oldPartner = passengers.find((p) => p.id === oldPartnerId);
     if (oldPartner) {
       oldPartner.roomPartnerId = undefined;
@@ -649,8 +651,8 @@ export async function savePassenger(pax: PassengerPax): Promise<PassengerPax> {
     }
   }
 
-  // 2. Si tiene un nuevo compañero asignado, vincularlo mutuamente de manera recíproca
-  if (updatedPax.roomPartnerId) {
+  // 2. Si es habitación doble 1-a-1 y tiene un nuevo compañero asignado, vincularlo mutuamente de manera recíproca
+  if (!isMultiGroupRoom && updatedPax.roomPartnerId) {
     const partner = passengers.find((p) => p.id === updatedPax.roomPartnerId);
     if (partner) {
       partner.roomPartnerId = updatedPax.id;

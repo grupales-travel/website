@@ -106,7 +106,8 @@ export interface PassengerPax {
 
   // 6. Rooming (Habitación)
   roomType: RoomType;
-  roomNumber?: string; // Ej: "Habitación 101" o "Room 1"
+  roomNumber?: string; // Ej: "Habitación 101" o "Triple López"
+  roomGroupId?: string; // ID compartido para habitaciones triples o grupos familiares (3+ pax)
   roomPartnerId?: string; // ID de su compañero de habitación si aplica
   roomPartnerName?: string; // Nombre cacheado para reportes
   roomSeekingPartner?: boolean; // True si es doble a compartir y aún no tiene compañero asignado

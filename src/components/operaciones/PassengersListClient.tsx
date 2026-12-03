@@ -60,26 +60,31 @@ export default function PassengersListClient({
     return matchesSearch && matchesDeparture && matchesRoom;
   });
 
-  const handlePaxSaved = (saved: PassengerPax, companion?: PassengerPax) => {
+  const handlePaxSaved = (saved: PassengerPax, extraPassengers?: PassengerPax[]) => {
+    const allSaved = [saved, ...(extraPassengers || [])];
+    const isMultiGroup = allSaved.length > 2 || saved.roomType === "triple" || Boolean(saved.roomGroupId);
+
     setPassengers((prev) => {
       let next = prev.map((p) => {
-        if (p.roomPartnerId === saved.id && p.id !== saved.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: undefined,
-            roomPartnerName: undefined,
-            roomSeekingPartner: p.roomType === "doble_compartir",
-          };
-        }
-        if (saved.roomPartnerId && p.id === saved.roomPartnerId) {
-          return {
-            ...p,
-            roomPartnerId: saved.id,
-            roomPartnerName: `${saved.lastName}, ${saved.firstName}`,
-            roomSeekingPartner: false,
-            roomType: saved.roomType,
-            roomNumber: saved.roomNumber || p.roomNumber,
-          };
+        if (!isMultiGroup) {
+          if (p.roomPartnerId === saved.id && p.id !== saved.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: undefined,
+              roomPartnerName: undefined,
+              roomSeekingPartner: p.roomType === "doble_compartir",
+            };
+          }
+          if (saved.roomPartnerId && p.id === saved.roomPartnerId) {
+            return {
+              ...p,
+              roomPartnerId: saved.id,
+              roomPartnerName: `${saved.lastName}, ${saved.firstName}`,
+              roomSeekingPartner: false,
+              roomType: saved.roomType,
+              roomNumber: saved.roomNumber || p.roomNumber,
+            };
+          }
         }
         return p;
       });
@@ -93,8 +98,7 @@ export default function PassengersListClient({
         }
       };
 
-      upsert(saved);
-      if (companion) upsert(companion);
+      allSaved.forEach(upsert);
       return next;
     });
     setIsModalOpen(false);

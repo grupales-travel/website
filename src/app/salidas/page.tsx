@@ -9,9 +9,9 @@ import { DESTINATIONS } from "@/data/destinations";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: "Salidas Grupales 2026 — Grupales Travel",
+  title: "Salidas Grupales 2027 — Grupales Travel",
   description:
-    "Explorá todas nuestras salidas grupales acompañadas 2026. Europa, América, Asia, África y Medio Oriente.",
+    "Explorá todas nuestras salidas grupales acompañadas 2027. Europa, América, Asia, África y Medio Oriente.",
 };
 
 export default async function SalidasPage() {

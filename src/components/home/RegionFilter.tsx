@@ -40,10 +40,20 @@ export default function RegionFilter({ limit, pageMode = false, destinations }: 
     year: "",
   });
 
+  const startOfToday = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
+
   const allDestinations = useMemo(() => {
     const source = destinations ?? DESTINATIONS;
-    return source.filter((d) => d.active);
-  }, [destinations]);
+    return source.filter((d) => {
+      if (!d.active) return false;
+      // Ocultar automáticamente salidas pasadas (ej. 2026 ya salidas) para priorizar las vigentes (2027+)
+      const depDate = parseDepartureDate(d.departureDate, d.year);
+      return depDate >= startOfToday || d.year > startOfToday.getFullYear();
+    });
+  }, [destinations, startOfToday]);
 
   const regions = useMemo(
     () => Array.from(new Set(allDestinations.map((d) => d.region))).sort(),
@@ -53,7 +63,10 @@ export default function RegionFilter({ limit, pageMode = false, destinations }: 
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
   ];
-  const years = [2026, 2027];
+  const years = useMemo(
+    () => Array.from(new Set(allDestinations.map((d) => d.year))).sort((a, b) => a - b),
+    [allDestinations]
+  );
 
   const filteredDestinations = useMemo(() => {
     let results = allDestinations.filter((d) => {
