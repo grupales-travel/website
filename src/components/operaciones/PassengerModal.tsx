@@ -956,6 +956,112 @@ export default function PassengerModal({
                 </select>
               </div>
 
+              {/* Selector Rápido de Cantidad de Pasajeros en la Reserva (1, 2, 3 Triple/Familia, 4+ Grupo) */}
+              <div className="p-3.5 rounded-2xl bg-[#14181d] border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#dfb44f] flex items-center gap-1.5">
+                    <Users size={14} />
+                    {passenger
+                      ? "Agregar más integrantes a esta misma habitación / familia"
+                      : "¿Cuántos pasajeros cargás juntos en esta reserva?"}
+                  </span>
+                  {withCompanion && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ba8728]/25 text-[#dfb44f]">
+                      {1 + companions.length} en esta carga
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCompanion(false)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      !withCompanion
+                        ? "bg-[#ba8728] border-[#ba8728] text-white"
+                        : "bg-[#1b2027] border-white/10 text-white/70 hover:border-white/30"
+                    }`}
+                  >
+                    {passenger ? "Solo editar este pax" : "1 Pasajero"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWithCompanion(true);
+                      setFormData((prev) => ({
+                        ...prev,
+                        roomType:
+                          prev.roomType === "doble_twin" || prev.roomType === "doble_compartir"
+                            ? prev.roomType
+                            : "doble_matrimonial",
+                        roomSeekingPartner: false,
+                      }));
+                      setCompanions((prev) =>
+                        prev.length === 1 ? prev : [prev[0] || createEmptyCompanionDraft(1, "F")]
+                      );
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      withCompanion && companions.length === 1
+                        ? "bg-[#ba8728] border-[#ba8728] text-white"
+                        : "bg-[#1b2027] border-white/10 text-white/70 hover:border-white/30"
+                    }`}
+                  >
+                    {passenger ? "+1 Acompañante" : "2 Pax (Doble)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWithCompanion(true);
+                      setFormData((prev) => ({
+                        ...prev,
+                        roomType: "triple",
+                        roomSeekingPartner: false,
+                      }));
+                      setCompanions((prev) => {
+                        const c1 = prev[0] || createEmptyCompanionDraft(1, "F");
+                        const c2 = prev[1] || createEmptyCompanionDraft(2, "M");
+                        return [c1, c2];
+                      });
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      withCompanion && companions.length === 2
+                        ? "bg-[#ba8728] border-[#ba8728] text-white"
+                        : "bg-[#1b2027] border-white/10 text-white/70 hover:border-white/30"
+                    }`}
+                  >
+                    {passenger ? "+2 (Completar Triple)" : "3 Pax (Triple / Familia)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWithCompanion(true);
+                      setFormData((prev) => ({
+                        ...prev,
+                        roomType: prev.roomType === "single" ? "triple" : prev.roomType || "triple",
+                        roomSeekingPartner: false,
+                      }));
+                      setCompanions((prev) => {
+                        const base = prev.length > 0 ? prev : [createEmptyCompanionDraft(1, "F")];
+                        return base.length < 3
+                          ? [
+                              ...base,
+                              ...Array.from({ length: 3 - base.length }, (_, k) =>
+                                createEmptyCompanionDraft(base.length + k + 2, "M")
+                              ),
+                            ]
+                          : [...base, createEmptyCompanionDraft(base.length + 2, "M")];
+                      });
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      withCompanion && companions.length >= 3
+                        ? "bg-[#ba8728] border-[#ba8728] text-white"
+                        : "bg-[#1b2027] border-white/10 text-white/70 hover:border-white/30"
+                    }`}
+                  >
+                    + 4 o más (Grupo)
+                  </button>
+                </div>
+              </div>
+
               {/* Nombres y Apellidos */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1157,13 +1263,12 @@ export default function PassengerModal({
                 )}
               </div>
 
-              {/* SECCIÓN CARGA CONJUNTA: PAREJAS / TRIPLES / FAMILIA / GRUPOS (Solo al cargar nuevo pax) */}
-              {!passenger && (
-                <div className={`p-4 rounded-2xl border transition-all space-y-4 ${
-                  withCompanion
-                    ? "bg-[#ba8728]/10 border-[#ba8728]"
-                    : "bg-[#14181d] border-white/10"
-                }`}>
+              {/* SECCIÓN CARGA CONJUNTA: PAREJAS / TRIPLES / FAMILIA / GRUPOS */}
+              <div className={`p-4 rounded-2xl border transition-all space-y-4 ${
+                withCompanion
+                  ? "bg-[#ba8728]/10 border-[#ba8728]"
+                  : "bg-[#14181d] border-white/10"
+              }`}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label className="flex items-center gap-2.5 cursor-pointer">
                       <input
@@ -1436,7 +1541,6 @@ export default function PassengerModal({
                     </div>
                   )}
                 </div>
-              )}
             </div>
           )}
 

@@ -30,6 +30,7 @@ import {
 import PassengerModal from "./PassengerModal";
 import QuickDocUploadModal from "./QuickDocUploadModal";
 import DepartureModal from "./DepartureModal";
+import RoomingTable from "./RoomingTable";
 
 interface Props {
   user: OperatorUser | null;
@@ -58,6 +59,7 @@ export default function DepartureDetailClient({
   const [isEditDepModalOpen, setIsEditDepModalOpen] = useState(false);
   const [uploadingDocPax, setUploadingDocPax] = useState<PassengerPax | null>(null);
   const [copiedNotification, setCopiedNotification] = useState<string | null>(null);
+  const [roomingView, setRoomingView] = useState<"tabla" | "tarjetas">("tabla");
 
   // Filtrado de pasajeros
   const filteredPax = passengers.filter((p) => {
@@ -765,19 +767,49 @@ export default function DepartureDetailClient({
 
           {/* Habitaciones ya conformadas */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-black uppercase text-white tracking-wide">
                 Habitaciones Asignadas ({Object.keys(pairedRooms).length + Object.keys(groupedTripleRooms).length + singleRooms.length} habitaciones)
               </h3>
-              <button
-                onClick={() => window.print()}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold uppercase tracking-wider transition-colors"
-              >
-                <Printer size={14} />
-                Imprimir Rooming List
-              </button>
+
+              <div className="flex items-center gap-2">
+                <div className="flex p-1 rounded-xl bg-[#14181d] border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setRoomingView("tabla")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      roomingView === "tabla"
+                        ? "bg-[#ba8728] text-white"
+                        : "text-white/60 hover:text-white"
+                    }`}
+                  >
+                    Planilla Simple
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomingView("tarjetas")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      roomingView === "tarjetas"
+                        ? "bg-[#ba8728] text-white"
+                        : "text-white/60 hover:text-white"
+                    }`}
+                  >
+                    Tarjetas
+                  </button>
+                </div>
+              </div>
             </div>
 
+            {roomingView === "tabla" ? (
+              <RoomingTable
+                passengers={passengers}
+                onUnpair={handleUnpairRoom}
+                onEditPax={(pax) => {
+                  setEditingPax(pax);
+                  setIsPaxModalOpen(true);
+                }}
+              />
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {/* Habitaciones Dobles (Matrimonial, Twin, Doble a Compartir) */}
               {Object.entries(pairedRooms).map(([key, occupants], idx) => {
@@ -870,6 +902,7 @@ export default function DepartureDetailClient({
                 </div>
               ))}
             </div>
+            )}
           </div>
         </div>
       )}

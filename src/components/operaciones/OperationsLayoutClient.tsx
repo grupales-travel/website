@@ -16,9 +16,8 @@ import {
   Menu,
   X,
   ExternalLink,
-  ShieldCheck,
-  UserCheck,
 } from "lucide-react";
+import { PanelThemeToggle, usePanelTheme } from "./PanelThemeToggle";
 
 interface Props {
   user: OperatorUser | null;
@@ -39,6 +38,7 @@ export default function OperationsLayoutClient({ user, children }: Props) {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const { theme, setTheme } = usePanelTheme();
 
   // En la pantalla de login no mostramos el shell operativo
   if (pathname === "/operaciones/login") {
@@ -57,7 +57,7 @@ export default function OperationsLayoutClient({ user, children }: Props) {
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#1b2027] text-white border-r border-white/10 select-none">
+    <div className="panel-sidebar flex flex-col h-full bg-[#1b2027] text-white border-r border-white/10 select-none">
       {/* Encabezado Marca */}
       <div className="p-5 border-b border-white/10 flex items-center justify-between">
         <Link href="/operaciones" className="flex items-center gap-2.5">
@@ -121,7 +121,9 @@ export default function OperationsLayoutClient({ user, children }: Props) {
       </nav>
 
       {/* Footer del Sidebar */}
-      <div className="p-4 border-t border-white/10 space-y-2 bg-[#171b21]/80">
+      <div className="p-4 border-t border-white/10 space-y-2.5 bg-[#171b21]/80">
+        <PanelThemeToggle theme={theme} onChange={setTheme} />
+
         <Link
           href="/"
           target="_blank"
@@ -146,9 +148,12 @@ export default function OperationsLayoutClient({ user, children }: Props) {
   );
 
   return (
-    <div className="min-h-screen bg-[#14181d] flex flex-col font-sans text-[#f0f2f5]">
+    <div
+      data-panel-theme={theme}
+      className="min-h-screen bg-[#14181d] flex flex-col font-sans text-[#f0f2f5]"
+    >
       {/* Barra Superior Móvil */}
-      <header className="lg:hidden bg-[#1b2027] border-b border-white/10 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+      <header className="panel-mobile-bar lg:hidden bg-[#1b2027] border-b border-white/10 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
         <Link href="/operaciones" className="flex items-center gap-2">
           <div className="relative h-7 w-24">
             <Image
@@ -192,7 +197,7 @@ export default function OperationsLayoutClient({ user, children }: Props) {
         )}
 
         {/* Área de Contenido Principal */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <main className="panel-main flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">{children}</div>
         </main>
       </div>

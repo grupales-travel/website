@@ -8,9 +8,8 @@ import {
   Compass,
   Printer,
   Unlink,
-  CheckCircle2,
-  Calendar,
 } from "lucide-react";
+import RoomingTable from "./RoomingTable";
 
 interface Props {
   user: OperatorUser | null;
@@ -26,6 +25,7 @@ export default function RoomingHubClient({
   const [departures] = useState<DepartureGroup[]>(initialDepartures);
   const [passengers, setPassengers] = useState<PassengerPax[]>(initialPassengers);
   const [selectedDepId, setSelectedDepId] = useState<string>(initialDepartures[0]?.id || "");
+  const [roomingView, setRoomingView] = useState<"tabla" | "tarjetas">("tabla");
 
   const activeDep = departures.find((d) => d.id === selectedDepId) || departures[0];
   const depPax = passengers.filter((p) => p.departureId === activeDep?.id);
@@ -353,10 +353,39 @@ export default function RoomingHubClient({
 
           {/* Habitaciones Conformadas */}
           <div className="space-y-4">
-            <h3 className="text-base font-black uppercase text-white tracking-wide">
-              Distribución de Habitaciones Conformadas
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-base font-black uppercase text-white tracking-wide">
+                Distribución de Habitaciones Conformadas
+              </h3>
+              <div className="flex p-1 rounded-xl bg-[#14181d] border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setRoomingView("tabla")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    roomingView === "tabla"
+                      ? "bg-[#ba8728] text-white"
+                      : "text-white/60 hover:text-white"
+                  }`}
+                >
+                  Planilla Simple
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoomingView("tarjetas")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    roomingView === "tarjetas"
+                      ? "bg-[#ba8728] text-white"
+                      : "text-white/60 hover:text-white"
+                  }`}
+                >
+                  Tarjetas
+                </button>
+              </div>
+            </div>
 
+            {roomingView === "tabla" ? (
+              <RoomingTable passengers={depPax} onUnpair={handleUnpairRoom} />
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Object.entries(pairedRooms).map(([key, occupants], idx) => {
                 const rType = occupants[0]?.roomType;
@@ -444,6 +473,7 @@ export default function RoomingHubClient({
                 </div>
               ))}
             </div>
+            )}
           </div>
         </div>
       )}

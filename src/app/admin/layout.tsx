@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Inter } from "next/font/google";
 import { Menu, X } from "lucide-react";
 import LogoutButton from "@/components/admin/LogoutButton";
+import { PanelThemeToggle, usePanelTheme } from "@/components/operaciones/PanelThemeToggle";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -19,6 +20,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const isLogin = pathname === "/admin/login";
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { theme, setTheme } = usePanelTheme();
 
   // Login page: render children without any admin chrome
   if (isLogin) {
@@ -46,7 +48,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         ))}
       </nav>
 
-      <div className="px-3 py-5 border-t border-white/10 flex flex-col gap-1">
+      <div className="px-3 py-4 border-t border-white/10 flex flex-col gap-2.5">
+        <PanelThemeToggle theme={theme} onChange={setTheme} />
         <Link href="/" target="_blank"
           className="px-3 py-2 rounded-lg text-white/40 text-[13px] font-medium hover:bg-white/5 hover:text-white transition-colors duration-150">
           Ver sitio web
@@ -57,10 +60,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   );
 
   return (
-    <div className={`h-screen overflow-hidden bg-[#161210] flex ${inter.className} text-white`}>
+    <div
+      data-panel-theme={theme}
+      className={`h-screen overflow-hidden bg-[#161210] flex ${inter.className} text-white`}
+    >
 
       {/* Sidebar — desktop */}
-      <aside className="hidden lg:flex w-56 bg-[#1E1810] border-r border-white/10 shrink-0 flex-col z-10 overflow-y-auto">
+      <aside className="panel-sidebar hidden lg:flex w-56 bg-[#1E1810] border-r border-white/10 shrink-0 flex-col z-10 overflow-y-auto">
         {sidebarContent}
       </aside>
 
@@ -68,7 +74,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="flex-1 flex flex-col overflow-hidden">
 
         {/* Mobile top bar */}
-        <div className="lg:hidden flex items-center justify-between px-4 py-3 bg-[#1E1810] border-b border-white/10 shrink-0">
+        <div className="panel-mobile-bar lg:hidden flex items-center justify-between px-4 py-3 bg-[#1E1810] border-b border-white/10 shrink-0">
           <div>
             <p className="text-[#a66d03] text-[8px] font-bold uppercase tracking-widest">Panel Admin</p>
             <p className="text-[#f5e6cc] font-black text-sm leading-tight">Grupales Travel</p>
@@ -88,14 +94,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               className="fixed inset-0 bg-black/60 z-40 lg:hidden"
               onClick={() => setSidebarOpen(false)}
             />
-            <aside className="fixed top-0 left-0 bottom-0 w-64 bg-[#1E1810] border-r border-white/10 z-50 flex flex-col overflow-y-auto lg:hidden">
+            <aside className="panel-sidebar fixed top-0 left-0 bottom-0 w-64 bg-[#1E1810] border-r border-white/10 z-50 flex flex-col overflow-y-auto lg:hidden">
               {sidebarContent}
             </aside>
           </>
         )}
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto bg-[#161210] relative">
+        <main className="panel-main flex-1 overflow-y-auto bg-[#161210] relative">
           {children}
         </main>
       </div>
