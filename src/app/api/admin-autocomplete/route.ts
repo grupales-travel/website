@@ -384,15 +384,25 @@ export async function POST(req: NextRequest) {
   if (authError) return authError;
 
   try {
-    const { itineraryPath, pdfUrl } = await req.json();
+    const { itineraryPath, pdfUrl, extractedText: clientOcrText } = await req.json();
     const rawPath = String(itineraryPath || "").trim();
     const rawUrl = String(pdfUrl || "").trim();
 
-    if (!rawPath && !rawUrl) {
+    if (!rawPath && !rawUrl && !clientOcrText) {
       return NextResponse.json(
         { error: "Subí primero el PDF del itinerario para poder autocompletar." },
         { status: 400 }
       );
+    }
+
+    // 0. Si el cliente ya realizó OCR sobre un PDF escaneado, parsear ese texto directamente
+    if (clientOcrText && typeof clientOcrText === "string" && clientOcrText.trim().length >= 15) {
+      const parsedData = parseItineraryFromText(clientOcrText, rawPath || rawUrl);
+      return NextResponse.json({
+        ok: true,
+        source: "pdf_ocr",
+        data: parsedData,
+      });
     }
 
     // 1. Intentar webhook n8n si está disponible (timeout corto de 4s para no colgar)
@@ -518,13 +528,11 @@ export async function POST(req: NextRequest) {
     });
 
     if (!extractedText || extractedText.trim().length < 15) {
-      return NextResponse.json(
-        {
-          error:
-            "El PDF parece ser una imagen escaneada sin texto seleccionable (y n8n está desconectado). Cargá los datos manualmente o configurá GEMINI_API_KEY en Vercel.",
-        },
-        { status: 422 }
-      );
+      return NextResponse.json({
+        ok: false,
+        needsOcr: true,
+        reason: "scanned_pdf",
+      });
     }
 
     const parsedData = parseItineraryFromText(extractedText, rawPath || targetUrl);

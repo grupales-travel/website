@@ -556,6 +556,7 @@ export default function DestinationForm({ initial, id }: Props) {
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generatingStatus, setGeneratingStatus] = useState("");
 
   // ── Auto-slug y title ──────────────────────────────────────────────────────
   function handleTitleChange(val: string) {
@@ -563,10 +564,65 @@ export default function DestinationForm({ initial, id }: Props) {
     if (!slugManual) setSlug(slugify(val));
   }
 
-  // ── Autocompletar con IA / Lector PDF nativo ───────────────────────────────
+  // ── OCR en navegador para PDFs escaneados / en curvas (sin texto seleccionable) ──
+  async function extractScannedPdfInBrowser(pathOrUrl: string): Promise<string> {
+    const sameOriginUrl = pathOrUrl.startsWith("http")
+      ? pathOrUrl.includes("r2.dev/")
+        ? `/r2-media/${pathOrUrl.split("r2.dev/")[1]}`
+        : pathOrUrl
+      : `/r2-media/${pathOrUrl.replace(/^\/r2-media\//, "").replace(/^\//, "")}`;
+
+    setGeneratingStatus("Descargando PDF para lectura OCR...");
+    const pdfRes = await fetch(sameOriginUrl);
+    if (!pdfRes.ok) {
+      throw new Error("No se pudo descargar el PDF para lectura OCR.");
+    }
+    const buffer = await pdfRes.arrayBuffer();
+
+    const [{ getDocumentProxy }, { createWorker }] = await Promise.all([
+      import("unpdf"),
+      import("tesseract.js"),
+    ]);
+
+    const pdf = await getDocumentProxy(new Uint8Array(buffer));
+    const totalPages = pdf.numPages || 1;
+    // Leer primeras 3 páginas (portada, fechas, intro) + última página (incluye / tarifas)
+    const pagesToRead = Array.from(
+      new Set([1, ...(totalPages >= 2 ? [2] : []), ...(totalPages >= 3 ? [3] : []), ...(totalPages > 3 ? [totalPages] : [])])
+    );
+
+    const worker = await createWorker("spa");
+    const chunks: string[] = [];
+
+    try {
+      for (let i = 0; i < pagesToRead.length; i++) {
+        const pageNum = pagesToRead[i];
+        setGeneratingStatus(`Leyendo PDF escaneado (pág. ${i + 1}/${pagesToRead.length})...`);
+        const page = await pdf.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 1.8 });
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: ctx as any, viewport } as any).promise;
+        const ocrRes = await worker.recognize(canvas);
+        if (ocrRes?.data?.text) {
+          chunks.push(ocrRes.data.text);
+        }
+      }
+    } finally {
+      await worker.terminate();
+    }
+
+    return chunks.join("\n\n");
+  }
+
+  // ── Autocompletar con IA / Lector PDF nativo + fallback OCR ────────────────
   async function handleGenerateAI() {
     if (!itineraryPath) return;
     setIsGenerating(true);
+    setGeneratingStatus("Analizando PDF...");
     try {
       const pdfUrl = itineraryPath.startsWith("http")
         ? itineraryPath
@@ -579,8 +635,27 @@ export default function DestinationForm({ initial, id }: Props) {
         body: JSON.stringify({ itineraryPath, pdfUrl }),
       });
 
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      let payload = await res.json().catch(() => ({}));
+
+      // Si es un PDF escaneado / sin capa de texto, ejecutar OCR automático en el navegador
+      if (res.ok && payload?.needsOcr) {
+        const ocrText = await extractScannedPdfInBrowser(itineraryPath);
+        if (!ocrText || ocrText.trim().length < 15) {
+          throw new Error("No se pudo detectar texto legible en el PDF escaneado.");
+        }
+
+        setGeneratingStatus("Estructurando datos del programa...");
+        const res2 = await fetch("/api/admin-autocomplete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ itineraryPath, pdfUrl, extractedText: ocrText }),
+        });
+        payload = await res2.json().catch(() => ({}));
+        if (!res2.ok) {
+          throw new Error(payload.error || "No se pudo autocompletar desde el OCR del PDF.");
+        }
+      } else if (!res.ok) {
         throw new Error(payload.error || "No se pudo autocompletar desde el PDF.");
       }
 
@@ -609,6 +684,7 @@ export default function DestinationForm({ initial, id }: Props) {
       console.error(e);
     } finally {
       setIsGenerating(false);
+      setGeneratingStatus("");
     }
   }
 
@@ -744,7 +820,7 @@ export default function DestinationForm({ initial, id }: Props) {
               >
                 {isGenerating ? (
                   <>
-                    <Loader2 size={18} className="animate-spin text-[#d9bf8f]" /> Procesando con IA...
+                    <Loader2 size={18} className="animate-spin text-[#d9bf8f]" /> {generatingStatus || "Procesando con IA..."}
                   </>
                 ) : (
                   <>
