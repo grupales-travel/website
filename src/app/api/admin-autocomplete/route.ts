@@ -384,18 +384,92 @@ export async function POST(req: NextRequest) {
   if (authError) return authError;
 
   try {
-    const { itineraryPath, pdfUrl, extractedText: clientOcrText } = await req.json();
+    const {
+      itineraryPath,
+      pdfUrl,
+      extractedText: clientOcrText,
+      pageImages,
+    } = await req.json();
     const rawPath = String(itineraryPath || "").trim();
     const rawUrl = String(pdfUrl || "").trim();
+    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
-    if (!rawPath && !rawUrl && !clientOcrText) {
+    if (!rawPath && !rawUrl && !clientOcrText && !Array.isArray(pageImages)) {
       return NextResponse.json(
         { error: "Subí primero el PDF del itinerario para poder autocompletar." },
         { status: 400 }
       );
     }
 
-    // 0. Si el cliente ya realizó OCR sobre un PDF escaneado, parsear ese texto directamente
+    // 0A. Si el cliente envió imágenes JPEG livianas de las páginas clave y hay GEMINI_API_KEY, usar Gemini Vision
+    if (Array.isArray(pageImages) && pageImages.length > 0) {
+      if (!geminiKey) {
+        return NextResponse.json({
+          ok: false,
+          needsLocalOcr: true,
+          reason: "no_gemini_key",
+        });
+      }
+
+      try {
+        const imageParts = pageImages
+          .slice(0, 6)
+          .map((dataUrl: string) => {
+            const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+            return {
+              inlineData: {
+                mimeType: "image/jpeg",
+                data: base64,
+              },
+            };
+          });
+
+        const gemRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [{ text: AUTOCOMPLETE_PROMPT }, ...imageParts],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: "application/json",
+              },
+            }),
+          }
+        );
+
+        if (gemRes.ok) {
+          const gemJson = await gemRes.json();
+          const text = gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const parsed = cleanJsonResponse(text);
+          if (parsed) {
+            return NextResponse.json({ ok: true, source: "gemini_vision", data: parsed });
+          }
+        }
+
+        const errBody = await gemRes.text().catch(() => "");
+        console.warn("Gemini Vision error:", gemRes.status, errBody.slice(0, 300));
+        return NextResponse.json({
+          ok: false,
+          needsLocalOcr: true,
+          geminiError: `Gemini respondió ${gemRes.status}. Verificá que GEMINI_API_KEY sea una clave válida de aistudio.google.com/apikey (empieza con AIza...).`,
+        });
+      } catch (err: any) {
+        console.warn("Gemini Vision exception:", err);
+        return NextResponse.json({
+          ok: false,
+          needsLocalOcr: true,
+          geminiError: err?.message || "Error conectando con Gemini Vision.",
+        });
+      }
+    }
+
+    // 0B. Si el cliente ya realizó OCR local sobre un PDF escaneado, parsear ese texto directamente
     if (clientOcrText && typeof clientOcrText === "string" && clientOcrText.trim().length >= 15) {
       const parsedData = parseItineraryFromText(clientOcrText, rawPath || rawUrl);
       return NextResponse.json({
@@ -478,9 +552,66 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Si existe GEMINI_API_KEY / GOOGLE_API_KEY, usar Gemini Vision / PDF nativo
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    if (geminiKey) {
+    // 3. Extraer texto seleccionable primero con unpdf (muy rápido y funciona en PDFs digitales de cualquier tamaño)
+    let extractedText = "";
+    try {
+      const resText = await extractText(new Uint8Array(pdfBuffer), { mergePages: true });
+      extractedText = resText.text || "";
+    } catch (err) {
+      console.warn("unpdf extractText warning:", err);
+    }
+
+    // 4. Si hay texto seleccionable, usar Gemini sobre el texto (ultra liviano) o el parser nativo
+    if (extractedText && extractedText.trim().length >= 15) {
+      if (geminiKey) {
+        try {
+          const gemRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [
+                      {
+                        text: `${AUTOCOMPLETE_PROMPT}\n\nTEXTO DEL ITINERARIO:\n${extractedText.slice(0, 24000)}`,
+                      },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.2,
+                  responseMimeType: "application/json",
+                },
+              }),
+            }
+          );
+
+          if (gemRes.ok) {
+            const gemJson = await gemRes.json();
+            const text = gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parsed = cleanJsonResponse(text);
+            if (parsed) {
+              return NextResponse.json({ ok: true, source: "gemini_text", data: parsed });
+            }
+          }
+        } catch (err) {
+          console.warn("Gemini text fallback:", err);
+        }
+      }
+
+      const parsedData = parseItineraryFromText(extractedText, rawPath || targetUrl);
+      return NextResponse.json({
+        ok: true,
+        source: "pdf_parser",
+        data: parsedData,
+      });
+    }
+
+    // 5. PDF escaneado / sin texto seleccionable:
+    // Si pesa <= 8MB y hay Gemini, enviarlo directo; si pesa > 8MB (como brochures Canva de 15-25MB), pedir al navegador que envíe páginas en JPEG liviano
+    if (geminiKey && pdfBuffer.length <= 8 * 1024 * 1024) {
       try {
         const gemRes = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
@@ -514,32 +645,19 @@ export async function POST(req: NextRequest) {
           const text = gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
           const parsed = cleanJsonResponse(text);
           if (parsed) {
-            return NextResponse.json({ ok: true, source: "gemini", data: parsed });
+            return NextResponse.json({ ok: true, source: "gemini_pdf", data: parsed });
           }
         }
       } catch (err) {
-        console.warn("Gemini autocomplete fallback:", err);
+        console.warn("Gemini direct PDF fallback:", err);
       }
     }
 
-    // 4. Parser nativo sin API Key usando unpdf
-    const { text: extractedText } = await extractText(new Uint8Array(pdfBuffer), {
-      mergePages: true,
-    });
-
-    if (!extractedText || extractedText.trim().length < 15) {
-      return NextResponse.json({
-        ok: false,
-        needsOcr: true,
-        reason: "scanned_pdf",
-      });
-    }
-
-    const parsedData = parseItineraryFromText(extractedText, rawPath || targetUrl);
     return NextResponse.json({
-      ok: true,
-      source: "pdf_parser",
-      data: parsedData,
+      ok: false,
+      needsOcr: true,
+      hasGeminiKey: Boolean(geminiKey),
+      reason: "scanned_pdf",
     });
   } catch (err: any) {
     console.error("Error en /api/admin-autocomplete:", err);
