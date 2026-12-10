@@ -301,15 +301,15 @@ h6 {
   color: #0f172a !important;
 }
 
-/* Superficies y tarjetas dentro de modo claro o zona blanca de modo mixto */
-[data-panel-theme="light"] :is([class*="bg-[#14181d]"], [class*="bg-[#161210]"], [class*="bg-[#171b21]"], [class*="bg-[#1b2027]"], [class*="bg-[#1E1810]"], [class*="bg-[#1f242c]"], [class*="bg-[#222832]"]),
-[data-panel-theme="mixed"] .panel-main :is([class*="bg-[#14181d]"], [class*="bg-[#161210]"], [class*="bg-[#171b21]"], [class*="bg-[#1b2027]"], [class*="bg-[#1E1810]"], [class*="bg-[#1f242c]"], [class*="bg-[#222832]"]) {
+/* Superficies oscuras -> blancas en modo blanco o zona blanca de mixto */
+[data-panel-theme="light"] :is([class*="bg-[#14181d]"], [class*="bg-[#161210]"], [class*="bg-[#171b21]"], [class*="bg-[#1b2027]"], [class*="bg-[#1E1810]"], [class*="bg-[#1f242c]"], [class*="bg-[#222832]"], [class*="bg-[#161a20]"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="bg-[#14181d]"], [class*="bg-[#161210]"], [class*="bg-[#171b21]"], [class*="bg-[#1b2027]"], [class*="bg-[#1E1810]"], [class*="bg-[#1f242c]"], [class*="bg-[#222832]"], [class*="bg-[#161a20]"]) {
   background-color: #ffffff !important;
   border-color: #e2e8f0 !important;
 }
 
-[data-panel-theme="light"] :is([class*="bg-white/5"], [class*="bg-white/8"], [class*="bg-white/10"]),
-[data-panel-theme="mixed"] .panel-main :is([class*="bg-white/5"], [class*="bg-white/8"], [class*="bg-white/10"]) {
+[data-panel-theme="light"] :is([class*="bg-white/5"], [class*="bg-white/8"], [class*="bg-white/10"], [class*="bg-white/15"], [class*="bg-black/20"], [class*="bg-black/40"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="bg-white/5"], [class*="bg-white/8"], [class*="bg-white/10"], [class*="bg-white/15"], [class*="bg-black/20"], [class*="bg-black/40"]) {
   background-color: #f8fafc !important;
 }
 
@@ -318,26 +318,27 @@ h6 {
   border-color: #cbd5e1 !important;
 }
 
-/* Textos oscuros legibles sobre fondos claros */
+/* Textos oscuros legibles sobre fondos claros (incluyendo blancos y cremas con opacidad) */
 [data-panel-theme="light"] :is(.text-white, [class*="text-white/"], [class*="text-[#f5e6cc]"], [class*="text-[#f0f2f5]"]),
 [data-panel-theme="mixed"] .panel-main :is(.text-white, [class*="text-white/"], [class*="text-[#f5e6cc]"], [class*="text-[#f0f2f5]"]) {
   color: #0f172a !important;
 }
 
-[data-panel-theme="light"] [class*="text-white/50"],
-[data-panel-theme="light"] [class*="text-white/60"],
-[data-panel-theme="light"] [class*="text-white/40"],
-[data-panel-theme="mixed"] .panel-main [class*="text-white/50"],
-[data-panel-theme="mixed"] .panel-main [class*="text-white/60"],
-[data-panel-theme="mixed"] .panel-main [class*="text-white/40"] {
+[data-panel-theme="light"] :is([class*="text-white/25"], [class*="text-white/30"], [class*="text-white/35"], [class*="text-white/40"], [class*="text-white/50"], [class*="text-white/60"], [class*="text-white/70"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-white/25"], [class*="text-white/30"], [class*="text-white/35"], [class*="text-white/40"], [class*="text-white/50"], [class*="text-white/60"], [class*="text-white/70"]) {
   color: #475569 !important;
 }
 
-/* Mantener texto blanco en botones dorados / primarios activos */
-[data-panel-theme="light"] :is([class*="from-[#ba8728]"], [class*="bg-[#ba8728]"], [class*="bg-[#a66d03]"]),
-[data-panel-theme="light"] :is([class*="from-[#ba8728]"], [class*="bg-[#ba8728]"], [class*="bg-[#a66d03]"]) *,
-[data-panel-theme="mixed"] .panel-main :is([class*="from-[#ba8728]"], [class*="bg-[#ba8728]"], [class*="bg-[#a66d03]"]),
-[data-panel-theme="mixed"] .panel-main :is([class*="from-[#ba8728]"], [class*="bg-[#ba8728]"], [class*="bg-[#a66d03]"]) * {
+[data-panel-theme="light"] :is([class*="text-[#dfb44f]"], [class*="text-[#d9bf8f]"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-[#dfb44f]"], [class*="text-[#d9bf8f]"]) {
+  color: #8a5a08 !important;
+}
+
+/* Mantener texto blanco SOLO en botones primarios sólidos (sin /opacidad) */
+[data-panel-theme="light"] :is(.bg-\[\#ba8728\], .bg-\[\#a66d03\], .from-\[\#ba8728\]),
+[data-panel-theme="light"] :is(.bg-\[\#ba8728\], .bg-\[\#a66d03\], .from-\[\#ba8728\]) *,
+[data-panel-theme="mixed"] .panel-main :is(.bg-\[\#ba8728\], .bg-\[\#a66d03\], .from-\[\#ba8728\]),
+[data-panel-theme="mixed"] .panel-main :is(.bg-\[\#ba8728\], .bg-\[\#a66d03\], .from-\[\#ba8728\]) * {
   color: #ffffff !important;
 }
 
@@ -354,29 +355,23 @@ h6 {
   color: #94a3b8 !important;
 }
 
-/* Ajustar colores de badges oscuros en modo claro / mixto */
-[data-panel-theme="light"] [class*="text-[#dfb44f]"],
-[data-panel-theme="mixed"] .panel-main [class*="text-[#dfb44f]"] {
-  color: #9a6b12 !important;
-}
-
-[data-panel-theme="light"] [class*="text-amber-200"],
-[data-panel-theme="light"] [class*="text-amber-300"],
-[data-panel-theme="mixed"] .panel-main [class*="text-amber-200"],
-[data-panel-theme="mixed"] .panel-main [class*="text-amber-300"] {
+/* Badges de estado sobre fondo claro */
+[data-panel-theme="light"] :is([class*="text-amber-200"], [class*="text-amber-300"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-amber-200"], [class*="text-amber-300"]) {
   color: #92400e !important;
 }
 
-[data-panel-theme="light"] [class*="text-emerald-200"],
-[data-panel-theme="light"] [class*="text-emerald-300"],
-[data-panel-theme="mixed"] .panel-main [class*="text-emerald-200"],
-[data-panel-theme="mixed"] .panel-main [class*="text-emerald-300"] {
+[data-panel-theme="light"] :is([class*="text-emerald-200"], [class*="text-emerald-300"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-emerald-200"], [class*="text-emerald-300"]) {
   color: #065f46 !important;
 }
 
-[data-panel-theme="light"] [class*="text-red-200"],
-[data-panel-theme="light"] [class*="text-red-300"],
-[data-panel-theme="mixed"] .panel-main [class*="text-red-200"],
-[data-panel-theme="mixed"] .panel-main [class*="text-red-300"] {
+[data-panel-theme="light"] :is([class*="text-red-200"], [class*="text-red-300"], [class*="text-red-400"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-red-200"], [class*="text-red-300"], [class*="text-red-400"]) {
   color: #991b1b !important;
+}
+
+[data-panel-theme="light"] :is([class*="text-indigo-200"], [class*="text-indigo-300"]),
+[data-panel-theme="mixed"] .panel-main :is([class*="text-indigo-200"], [class*="text-indigo-300"]) {
+  color: #3730a3 !important;
 }
