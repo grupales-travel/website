@@ -2090,8 +2090,30 @@ export default function PassengerModal({
           {activeTab === "logistica" && (
             <div className="space-y-5">
               <p className="text-xs text-white/60">
-                Marcá los servicios internos contratados por este pasajero para que el sistema complete automáticamente las planillas para choferes, hoteles y coordinadores.
+                Marcá los servicios internos contratados por este pasajero (también podés marcarlos o ver los precios en el módulo Logística Pre/Post).
               </p>
+
+              {/* Punto de subida Bus */}
+              <div className="p-3.5 rounded-2xl bg-[#14181d] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <span className="text-xs font-bold uppercase text-[#dfb44f]">
+                  Punto de Subida en Bus (San Luis / Villa Mercedes):
+                </span>
+                <select
+                  value={formData.busBoardingPoint || "San Luis"}
+                  onChange={(e) => {
+                    const pt = e.target.value;
+                    handleChange("busBoardingPoint", pt);
+                    handleChange("busInboundRoute", `${pt} -> Buenos Aires`);
+                    handleChange("busOutboundRoute", `Buenos Aires -> ${pt}`);
+                  }}
+                  className="bg-[#1b2027] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  <option value="San Luis">San Luis</option>
+                  <option value="Villa Mercedes">Villa Mercedes</option>
+                  <option value="Córdoba">Córdoba</option>
+                  <option value="Por su cuenta">Por su cuenta</option>
+                </select>
+              </div>
 
               {/* Tramos de Bus */}
               <div className="p-4 rounded-2xl bg-[#14181d] border border-white/10 space-y-3">

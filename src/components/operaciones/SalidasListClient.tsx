@@ -15,8 +15,25 @@ import {
   Trash2,
   Edit,
   ArrowRight,
+  ArrowUpDown,
 } from "lucide-react";
 import DepartureModal from "./DepartureModal";
+
+function parseDepDateMs(dateStr?: string): number {
+  if (!dateStr) return Number.MAX_SAFE_INTEGER;
+  const clean = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+    const t = Date.parse(clean);
+    return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+  }
+  const m = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) {
+    const t = Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+  }
+  const t = Date.parse(clean);
+  return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+}
 
 interface Props {
   user: OperatorUser | null;
@@ -34,27 +51,35 @@ export default function SalidasListClient({
   const [passengers, setPassengers] = useState<PassengerPax[]>(initialPassengers);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("todas");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDep, setEditingDep] = useState<DepartureGroup | null>(null);
 
-  // Filtrado
-  const filtered = departures.filter((d) => {
-    const matchesSearch =
-      d.title.toLowerCase().includes(search.toLowerCase()) ||
-      d.coordinator.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === "todas" || d.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  // Filtrado + Orden por fecha de salida
+  const filtered = departures
+    .filter((d) => {
+      const matchesSearch =
+        d.title.toLowerCase().includes(search.toLowerCase()) ||
+        d.coordinator.toLowerCase().includes(search.toLowerCase());
+      const matchesStatus = statusFilter === "todas" || d.status === statusFilter;
+      return matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => {
+      const diff = parseDepDateMs(a.departureDate) - parseDepDateMs(b.departureDate);
+      return sortOrder === "asc" ? diff : -diff;
+    });
 
   const handleSaved = (saved: DepartureGroup) => {
     setDepartures((prev) => {
       const idx = prev.findIndex((d) => d.id === saved.id);
+      let next: DepartureGroup[];
       if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = saved;
-        return copy;
+        next = [...prev];
+        next[idx] = saved;
+      } else {
+        next = [saved, ...prev];
       }
-      return [saved, ...prev];
+      return [...next].sort((a, b) => parseDepDateMs(a.departureDate) - parseDepDateMs(b.departureDate));
     });
     setIsModalOpen(false);
     setEditingDep(null);
@@ -131,9 +156,19 @@ export default function SalidasListClient({
           />
         </div>
 
-        {/* Filtro de Estado */}
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto">
-          <Filter size={14} className="text-white/40 shrink-0" />
+        {/* Filtro de Estado y Orden por Fecha */}
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ba8728]/15 border border-[#ba8728]/40 text-[#dfb44f] text-xs font-bold uppercase tracking-wider hover:bg-[#ba8728]/25 transition-colors cursor-pointer shrink-0"
+            title="Cambiar orden cronológico"
+          >
+            <ArrowUpDown size={13} />
+            {sortOrder === "asc" ? "Próximas primero" : "Más lejanas primero"}
+          </button>
+
+          <Filter size={14} className="text-white/40 shrink-0 ml-1" />
           {[
             { id: "todas", label: "Todas" },
             { id: "abierta", label: "Abiertas" },

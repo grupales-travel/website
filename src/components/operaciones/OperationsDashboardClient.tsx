@@ -105,12 +105,14 @@ export default function OperationsDashboardClient({
   const handleDepSaved = (savedDep: DepartureGroup) => {
     setDepartures((prev) => {
       const idx = prev.findIndex((d) => d.id === savedDep.id);
+      let next: DepartureGroup[];
       if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = savedDep;
-        return copy;
+        next = [...prev];
+        next[idx] = savedDep;
+      } else {
+        next = [savedDep, ...prev];
       }
-      return [savedDep, ...prev];
+      return [...next].sort((a, b) => (a.departureDate || "9999").localeCompare(b.departureDate || "9999"));
     });
     setIsDepModalOpen(false);
   };

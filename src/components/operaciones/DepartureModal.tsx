@@ -92,6 +92,7 @@ export default function DepartureModal({ isOpen, onClose, onSave, departure }: P
         busRoutesAvailable: formData.busRoutesAvailable || [],
         hotelsPreAvailable: formData.hotelsPreAvailable || [],
         hotelsPostAvailable: formData.hotelsPostAvailable || [],
+        logisticsConfig: formData.logisticsConfig,
         notes: formData.notes || "",
         createdAt: formData.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),

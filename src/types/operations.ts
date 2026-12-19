@@ -19,6 +19,28 @@ export interface OperatorUser {
 
 export type DepartureStatus = "abierta" | "ultimos_cupos" | "cerrada" | "en_viaje" | "finalizada";
 
+export interface DepartureLogisticsConfig {
+  currency?: "ARS" | "USD";
+  busInboundCompany?: string;
+  busInboundDateTime?: string;
+  busInboundDetails?: string;
+  busInboundPrice?: number;
+  busOutboundCompany?: string;
+  busOutboundDateTime?: string;
+  busOutboundDetails?: string;
+  busOutboundPrice?: number;
+  hotelPreName?: string;
+  hotelPreDate?: string;
+  hotelPrePrice?: number;
+  hotelPostName?: string;
+  hotelPostDate?: string;
+  hotelPostPrice?: number;
+  transferOutDetails?: string;
+  transferOutPrice?: number;
+  transferInDetails?: string;
+  transferInPrice?: number;
+}
+
 export interface DepartureGroup {
   id: string;
   slug: string;
@@ -40,6 +62,7 @@ export interface DepartureGroup {
   busRoutesAvailable: string[]; // Ej: ["San Luis -> Bs As", "Villa Mercedes -> Bs As", "Córdoba -> Bs As"]
   hotelsPreAvailable: string[]; // Ej: ["Hotel Sheraton Retiro (Bs As)", "Hotel Dazzler Recoleta"]
   hotelsPostAvailable: string[];
+  logisticsConfig?: DepartureLogisticsConfig;
 
   notes?: string;
   createdAt: string;
@@ -113,18 +136,26 @@ export interface PassengerPax {
   roomSeekingPartner?: boolean; // True si es doble a compartir y aún no tiene compañero asignado
 
   // 7. Servicios Internos Pre y Post Viaje
+  busBoardingPoint?: string; // Ej: "San Luis" | "Villa Mercedes" | "Otro"
   busInbound?: boolean; // Viaja en bus hacia Buenos Aires / punto de salida
   busInboundRoute?: string; // Ej: "San Luis -> Buenos Aires"
+  busInboundPrice?: number;
   busOutbound?: boolean; // Regreso en bus
   busOutboundRoute?: string;
+  busOutboundPrice?: number;
   hotelPre?: boolean; // Noche de hotel previa
   hotelPreName?: string;
   hotelPreCheckin?: string;
+  hotelPrePrice?: number;
   hotelPost?: boolean; // Noche de hotel posterior
   hotelPostName?: string;
   hotelPostCheckout?: string;
-  transferAirportOut?: boolean; // Traslado Terminal/Hotel -> Ezeiza
-  transferAirportIn?: boolean;  // Traslado Ezeiza -> Terminal/Hotel
+  hotelPostPrice?: number;
+  transferAirportOut?: boolean; // Traslado Hotel -> Ezeiza
+  transferAirportOutPrice?: number;
+  transferAirportIn?: boolean;  // Traslado Ezeiza -> Hotel
+  transferAirportInPrice?: number;
+  logisticsNotes?: string;
   internalNotes?: string;
 
   // 8. Auditoría

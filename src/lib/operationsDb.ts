@@ -495,32 +495,59 @@ export async function findUserByUsername(username: string): Promise<OperatorUser
 // MÉTODOS CRUD: SALIDAS GRUPALES
 // ============================================================
 
+export function parseDepartureTimestamp(dateStr?: string): number {
+  if (!dateStr) return Number.MAX_SAFE_INTEGER;
+  const clean = dateStr.trim();
+  // Formato ISO YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+    const t = Date.parse(clean);
+    return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+  }
+  // Formato DD/MM/AAAA
+  const ddmmyyyy = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (ddmmyyyy) {
+    const t = Date.UTC(Number(ddmmyyyy[3]), Number(ddmmyyyy[2]) - 1, Number(ddmmyyyy[1]));
+    return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+  }
+  const t = Date.parse(clean);
+  return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+}
+
+export function sortDeparturesChronologically(list: DepartureGroup[]): DepartureGroup[] {
+  return [...list].sort(
+    (a, b) => parseDepartureTimestamp(a.departureDate) - parseDepartureTimestamp(b.departureDate)
+  );
+}
+
 export async function getDepartures(): Promise<DepartureGroup[]> {
   // 1. Intentar R2
   const fromR2 = await readJsonFromR2<DepartureGroup[]>(DEPARTURES_KEY);
   if (fromR2 && fromR2.length > 0) {
-    memoryDepartures = fromR2;
-    writeJsonToLocal("departures.json", fromR2);
-    return fromR2;
+    const sorted = sortDeparturesChronologically(fromR2);
+    memoryDepartures = sorted;
+    writeJsonToLocal("departures.json", sorted);
+    return sorted;
   }
 
   // 2. Intentar local
   const fromLocal = readJsonFromLocal<DepartureGroup[]>("departures.json");
   if (fromLocal && fromLocal.length > 0) {
-    memoryDepartures = fromLocal;
-    return fromLocal;
+    const sorted = sortDeparturesChronologically(fromLocal);
+    memoryDepartures = sorted;
+    return sorted;
   }
 
   // 3. Fallback en memoria si ya fue modificado
   if (memoryDepartures && memoryDepartures.length > 0) {
-    return memoryDepartures;
+    return sortDeparturesChronologically(memoryDepartures);
   }
 
   // 4. Semilla por defecto
-  memoryDepartures = DEFAULT_DEPARTURES;
-  await writeJsonToR2(DEPARTURES_KEY, DEFAULT_DEPARTURES);
-  writeJsonToLocal("departures.json", DEFAULT_DEPARTURES);
-  return DEFAULT_DEPARTURES;
+  const sortedSeed = sortDeparturesChronologically(DEFAULT_DEPARTURES);
+  memoryDepartures = sortedSeed;
+  await writeJsonToR2(DEPARTURES_KEY, sortedSeed);
+  writeJsonToLocal("departures.json", sortedSeed);
+  return sortedSeed;
 }
 
 export async function getDepartureById(id: string): Promise<DepartureGroup | null> {
