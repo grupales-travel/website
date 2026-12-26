@@ -6,8 +6,13 @@ import { DepartureGroup } from "@/types/operations";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const user = await getOperationsSessionUser(req);
+    if (!user) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
     const departures = await getDepartures();
     return NextResponse.json(departures);
   } catch (error) {

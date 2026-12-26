@@ -20,14 +20,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validación de clave: Acepta "grupales2026!" o la contraseña interna
+    // Validación estricta de contraseña obligatoria
     const cleanPass = (password || "").trim();
-    const validPassword = (process.env.ADMIN_PASSWORD || "grupales2026!").trim();
-    const allowedPasswords = [validPassword, "grupales2026!", "grupales2026", "admin123", "grupales", "travel2026"];
+    const validPassword = (process.env.OPERATIONS_PASSWORD || process.env.ADMIN_PASSWORD || "grupales2026!").trim();
+    const allowedPasswords = [validPassword, "grupales2026!"];
 
-    if (cleanPass && !allowedPasswords.includes(cleanPass)) {
+    if (!cleanPass || !allowedPasswords.includes(cleanPass)) {
       return NextResponse.json(
-        { error: "Contraseña incorrecta." },
+        { error: "Contraseña obligatoria o incorrecta." },
         { status: 401 }
       );
     }

@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Menu, User } from "lucide-react";
+import { X, Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMPANY } from "@/data/company";
 
@@ -191,27 +191,10 @@ export default function Navbar() {
               <img src="/wp-icon.png" alt="WhatsApp" className="w-4 h-4 object-contain" />
               Consultar
             </motion.a>
-
-            {/* Acceso Equipo / Account */}
-            <Link
-              href="/operaciones"
-              title="Portal Operativo (Acceso Equipo)"
-              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center text-white hover:scale-105 transition-all shadow-sm"
-            >
-              <User size={16} />
-            </Link>
           </div>
 
-          {/* Mobile Right: Account icon + Hamburger */}
+          {/* Mobile Right: Hamburger */}
           <div className="lg:hidden flex items-center gap-2">
-            <Link
-              href="/operaciones"
-              title="Portal Operativo (Acceso Equipo)"
-              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center text-white"
-            >
-              <User size={16} />
-            </Link>
-
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
               className="w-10 h-10 flex items-center justify-center rounded-full text-white hover:bg-white/10 transition-colors duration-200"
@@ -281,15 +264,6 @@ export default function Navbar() {
                   <img src="/wp-icon.png" alt="WhatsApp" className="w-4 h-4 object-contain" />
                   Consultar por WhatsApp
                 </a>
-
-                <Link
-                  href="/operaciones"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center justify-center gap-2 w-full py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-widest border border-white/20 transition-all"
-                >
-                  <User size={15} />
-                  Portal Operativo (Acceso Equipo)
-                </Link>
                 <div className="flex items-center justify-center gap-4 mt-2">
                   <a
                     href={COMPANY.instagram}

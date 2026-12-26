@@ -1,23 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Lock, User, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
 
-const TEAM_QUICK_ACCESS = [
-  { username: "matias", name: "Matías Amoroso", role: "Sistemas & Operaciones (Acceso Total)", city: "San Luis" },
-  { username: "andres", name: "Andrés Arellano", role: "Dirección General", city: "San Luis" },
-  { username: "marina", name: "Marina Mendoza", role: "Dirección General", city: "San Luis" },
-  { username: "nicolas", name: "Nicolás Sánchez", role: "Administración & Operaciones", city: "San Luis" },
-  { username: "luz", name: "Luz Sosa", role: "Administración & Operaciones", city: "San Luis" },
-  { username: "abel", name: "Abel López", role: "Ventas & Operaciones", city: "San Luis" },
-  { username: "ramiro", name: "Ramiro Ferreras Ribes", role: "Ventas & Operaciones", city: "San Luis" },
-  { username: "patricia", name: "Patricia Maluzan", role: "Ventas & Operaciones", city: "San Luis" },
-];
-
 export default function OperacionesLoginPage() {
-  const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -55,11 +42,6 @@ export default function OperacionesLoginPage() {
       setError("Error de conexión con el servidor. Intente nuevamente.");
       setLoading(false);
     }
-  };
-
-  const selectTeamMember = (u: string) => {
-    setUsername(u);
-    setError("");
   };
 
   return (
@@ -134,6 +116,7 @@ export default function OperacionesLoginPage() {
                 </div>
                 <input
                   type="password"
+                  required
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -161,28 +144,9 @@ export default function OperacionesLoginPage() {
             </button>
           </form>
 
-          {/* Accesos Rápidos de Integrantes */}
-          <div className="mt-6 pt-5 border-t border-white/10">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-white/40 text-center mb-3">
-              O seleccioná tu usuario para acceso rápido
-            </p>
-            <div className="flex flex-wrap gap-1.5 justify-center max-h-36 overflow-y-auto pr-1">
-              {TEAM_QUICK_ACCESS.map((member) => (
-                <button
-                  key={member.username}
-                  type="button"
-                  onClick={() => selectTeamMember(member.username)}
-                  className={`text-[11px] font-medium px-2.5 py-1 rounded-lg transition-all border ${
-                    username === member.username
-                      ? "bg-[#ba8728] text-white border-[#ba8728]"
-                      : "bg-[#171b21] text-white/70 border-white/10 hover:border-[#ba8728]/50 hover:text-white"
-                  }`}
-                >
-                  {member.name.split(" ")[0]} ({member.role})
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="mt-5 pt-4 border-t border-white/10 text-[11px] text-white/40 text-center">
+            Acceso exclusivo para integrantes autorizados de Grupales Travel.
+          </p>
         </div>
 
         {/* Pie de página */}
