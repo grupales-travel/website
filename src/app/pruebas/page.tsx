@@ -4,6 +4,7 @@ import HeroSection from "@/components/home/HeroSection";
 import BenefitsBanner from "@/components/home/BenefitsBanner";
 import RedesignShowcase from "@/components/pruebas/RedesignShowcase";
 import RegionFilter from "@/components/home/RegionFilter";
+import GrupalesBeachSection from "@/components/home/GrupalesBeachSection";
 import ExperienceSection from "@/components/home/ExperienceSection";
 import GallerySection from "@/components/home/GallerySection";
 import ContactCTA from "@/components/home/ContactCTA";
@@ -68,6 +69,7 @@ export default async function PruebasPage() {
         <RedesignShowcase destinations={destinations} />
 
         <RegionFilter limit={8} destinations={destinations} />
+        <GrupalesBeachSection />
         <HomeTestimonials destinations={destinations} heroImages={heroImagesData} />
         <ExperienceSection />
         <GallerySection />
